@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { GradingCard, GradingCompany, GradeNumber, TenVariantKey, AppSettings, Submission } from './types';
 import { DEFAULT_SETTINGS, PREMIUM_TENS } from './types';
 import { parseImport } from './csvParser';
+import { exportSubmissionsCSV, downloadCSV } from './csvExporter';
 import { calculateAll } from './gradingCalculator';
 import { lookupCard, lookupBatch, applyPricesToCard, detectLanguage, fieldsFromMatch, importFieldsFromResult, linkKey } from './priceLookup';
 import SiteHeader from './components/SiteHeader';
@@ -28,7 +29,9 @@ function newId(): string { return crypto.randomUUID(); }
 function loadSubmissions(): Submission[] {
   try {
     const raw = localStorage.getItem(STORAGE_SUBMISSIONS);
-    return raw ? (JSON.parse(raw) as Submission[]) : [];
+    if (!raw) return [];
+    const subs = JSON.parse(raw) as Submission[];
+    return subs.map((s) => (s.includeInTotal === undefined ? { ...s, includeInTotal: true } : s));
   } catch { return []; }
 }
 
@@ -102,9 +105,13 @@ export default function App() {
     setSubmissions((subs) => {
       let next = subs;
       if (next.length === 0) {
-        next = [{ id: newId(), name: 'Submission #1', defaultCompany: settings.defaultCompany ?? 'PSA' }];
-      } else if (next.some((s) => s.defaultCompany === undefined)) {
-        next = next.map((s) => (s.defaultCompany === undefined ? { ...s, defaultCompany: settings.defaultCompany ?? 'PSA' } : s));
+        next = [{ id: newId(), name: 'Submission #1', defaultCompany: settings.defaultCompany ?? 'PSA', includeInTotal: true }];
+      } else if (next.some((s) => s.defaultCompany === undefined || s.includeInTotal === undefined)) {
+        next = next.map((s) => ({
+          ...s,
+          defaultCompany: s.defaultCompany === undefined ? (settings.defaultCompany ?? 'PSA') : s.defaultCompany,
+          includeInTotal: s.includeInTotal === undefined ? true : s.includeInTotal,
+        }));
       }
       const firstId = next[0].id;
       const known = new Set(next.map((s) => s.id));
@@ -153,11 +160,12 @@ export default function App() {
   // Calculate
   const calculations = useMemo(() => calculateAll(cards, settings), [cards, settings]);
 
-  // Cards/calcs scoped to the active submission (or all)
-  const viewCards = useMemo(
-    () => (activeSubmissionId === ALL ? cards : cards.filter((c) => c.submissionId === activeSubmissionId)),
-    [cards, activeSubmissionId],
-  );
+  // Cards/calcs scoped to the active submission (or all checked submissions)
+  const viewCards = useMemo(() => {
+    if (activeSubmissionId !== ALL) return cards.filter((c) => c.submissionId === activeSubmissionId);
+    const includedIds = new Set(submissions.filter((s) => s.includeInTotal !== false).map((s) => s.id));
+    return cards.filter((c) => c.submissionId != null && includedIds.has(c.submissionId));
+  }, [cards, activeSubmissionId, submissions]);
   const viewCalcs = useMemo(() => {
     const ids = new Set(viewCards.map((c) => c.id));
     return calculations.filter((c) => ids.has(c.cardId));
@@ -246,7 +254,7 @@ export default function App() {
     const id = newId();
     setSubmissions((prev) => [
       ...prev,
-      { id, name: name.trim() || `Submission #${prev.length + 1}`, defaultCompany },
+      { id, name: name.trim() || `Submission #${prev.length + 1}`, defaultCompany, includeInTotal: true },
     ]);
     setActiveSubmissionId(id);
   }, []);
@@ -274,7 +282,12 @@ export default function App() {
       const source = prev.find((s) => s.id === sourceId);
       if (!source) return prev;
       const idx = prev.findIndex((s) => s.id === sourceId);
-      const copy: Submission = { id: newSubId, name: newName.trim() || `${source.name} (copy)`, defaultCompany: source.defaultCompany };
+      const copy: Submission = {
+        id: newSubId,
+        name: newName.trim() || `${source.name} (copy)`,
+        defaultCompany: source.defaultCompany,
+        includeInTotal: true,
+      };
       // Insert the copy right after the source for an intuitive ordering.
       const next = [...prev];
       next.splice(idx + 1, 0, copy);
@@ -283,7 +296,13 @@ export default function App() {
     setCards((cs) => {
       const clones = cs
         .filter((c) => c.submissionId === sourceId)
-        .map((c) => ({ ...c, id: crypto.randomUUID(), submissionId: newSubId }));
+        .map((c) => ({
+          ...c,
+          id: crypto.randomUUID(),
+          submissionId: newSubId,
+          gradeValues: { ...c.gradeValues },
+          ...(c.tenVariants ? { tenVariants: { ...c.tenVariants } } : {}),
+        }));
       return [...cs, ...clones];
     });
     setActiveSubmissionId(newSubId);
@@ -509,6 +528,17 @@ export default function App() {
     setLookupInProgress(false);
   }, [viewCards]);
 
+  const selectedSubCount = useMemo(
+    () => submissions.filter((s) => s.includeInTotal !== false).length,
+    [submissions],
+  );
+
+  const handleExportSubmissions = useCallback(() => {
+    const csv = exportSubmissionsCSV(submissions, cards, calculations, settings);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    downloadCSV(csv, `grading-submissions-${dateStr}.csv`);
+  }, [submissions, cards, calculations, settings]);
+
   if (route === '/changelog') {
     return <Changelog onBack={() => navigate('/')} />;
   }
@@ -531,15 +561,37 @@ export default function App() {
       <main className="app-main">
         {/* File Import + Grading Submissions */}
         <div className="import-row">
-          <FileDropZone
-            onImport={handleImport}
-            onClearAll={() => {
-              const ids = new Set(viewCards.map((c) => c.id));
-              setCards((prev) => prev.filter((c) => !ids.has(c.id)));
-              setLookupStatuses(new Map());
-            }}
-            hasCards={viewCards.length > 0}
-          />
+          <div className="import-col">
+            <FileDropZone
+              onImport={handleImport}
+              onClearAll={() => {
+                const ids = new Set(viewCards.map((c) => c.id));
+                setCards((prev) => prev.filter((c) => !ids.has(c.id)));
+                setLookupStatuses(new Map());
+              }}
+              hasCards={viewCards.length > 0}
+            />
+            <button
+              className="submissions-export-btn"
+              onClick={handleExportSubmissions}
+              disabled={selectedSubCount === 0}
+              title="Export all checked submissions as a formatted CSV report with summary and subtotals"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 2v8" />
+                <path d="M4.75 7.25 8 10.5l3.25-3.25" />
+                <path d="M2.5 11.5v1.25A1.25 1.25 0 0 0 3.75 14h8.5a1.25 1.25 0 0 0 1.25-1.25V11.5" />
+              </svg>
+              <span>
+                Export Selected Submissions (CSV)
+                <span className="submissions-export-btn__meta">
+                  {selectedSubCount === 0
+                    ? ' · none checked'
+                    : ` · ${selectedSubCount} of ${submissions.length}`}
+                </span>
+              </span>
+            </button>
+          </div>
           <SubmissionsPanel
             submissions={submissions}
             activeId={activeSubmissionId}
