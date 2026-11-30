@@ -126,6 +126,7 @@ export interface Submission {
   id: string;
   name: string;
   defaultCompany: GradingCompany | null;   // grading company new cards in this batch default to
+  includeInTotal: boolean;                 // count this submission toward the "All Submissions" total
 }
 
 // ───── Card Entry ─────

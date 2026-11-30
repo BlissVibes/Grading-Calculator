@@ -16,6 +16,16 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.32.0',
+    date: 'November 30, 2026',
+    items: [
+      { text: 'Submissions panel: added a checkbox next to each submission so you can include or exclude whole submissions from the "All Submissions" total (matching the card checkboxes).' },
+      { text: 'Submissions panel: each submission now displays its total grading cost (fees + expected upcharges) alongside profit, and "All Submissions" sums both grading cost and profit across all checked submissions.' },
+      { text: 'Submissions panel: added a one-click duplicate button directly on each submission card so you can copy a submission and edit it without opening the edit menu.' },
+      { text: 'New "Export Selected Submissions (CSV)" button under the import area: exports all checked submissions as a formatted spreadsheet report with a top Summary + Grand Total table followed by itemized cards and subtotals per submission.' },
+    ],
+  },
+  {
     version: '1.4.31.0',
     date: 'November 22, 2026',
     items: [

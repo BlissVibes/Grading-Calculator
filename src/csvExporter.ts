@@ -1,4 +1,6 @@
-import type { GradingCard, CardCalculation, GradeNumber, AppSettings } from './types';
+import type { GradingCard, CardCalculation, GradeNumber, AppSettings, Submission } from './types';
+import { COMPANY_LABELS, TEN_VARIANTS } from './types';
+import { hasAnyPrice, resolveTenVariant, describeGradingFee } from './gradingCalculator';
 
 // ───── Sort Options ─────
 
@@ -152,6 +154,298 @@ export function exportCSV(
   });
 
   return [allHeaders.join(','), ...rows].join('\n');
+}
+
+// ───── Formatted Submissions Report CSV ─────
+
+function currency(n: number): string {
+  const abs = Math.abs(n).toFixed(2);
+  return n < 0 ? `-$${abs}` : `$${abs}`;
+}
+
+function expectedGradeLabel(card: GradingCard, grade: GradeNumber, company: CardCalculation['company']): string {
+  if (grade === 10) {
+    const variant = resolveTenVariant(card, company);
+    if (variant) {
+      const found = TEN_VARIANTS.find((v) => v.key === variant);
+      if (found) return found.label;
+    }
+  }
+  return `Grade ${grade}`;
+}
+
+/**
+ * Export all checked (included) submissions as a clean, spreadsheet-friendly
+ * CSV report with a top Summary table + Grand Total, followed by an itemized
+ * breakdown and Subtotal row for each submission.
+ */
+export function exportSubmissionsCSV(
+  submissions: Submission[],
+  cards: GradingCard[],
+  calcs: CardCalculation[],
+  settings: AppSettings,
+): string {
+  const calcMap = new Map(calcs.map((c) => [c.cardId, c]));
+  const deductRaw = settings.deductRawFromProfit ?? true;
+  const skipUnpriced = settings.skipUnpricedCards === true;
+
+  const selectedSubs = submissions.filter((s) => s.includeInTotal !== false);
+
+  interface CardRowData {
+    card: GradingCard;
+    companyLabel: string;
+    tierLabel: string;
+    gradeLabel: string;
+    qty: number;
+    pricePaid: number;
+    rawValue: number;
+    expectedValue: number;
+    submissionFee: number;
+    upcharge: number;
+    gradingCost: number;
+    profit: number;
+    roi: string;
+  }
+
+  interface SubSection {
+    sub: Submission;
+    rows: CardRowData[];
+    qty: number;
+    pricePaid: number;
+    rawValue: number;
+    expectedValue: number;
+    submissionFee: number;
+    upcharge: number;
+    gradingCost: number;
+    profit: number;
+  }
+
+  const sections: SubSection[] = selectedSubs.map((sub) => {
+    const subCards = cards.filter(
+      (c) => c.submissionId === sub.id && c.includeInTotal && !(skipUnpriced && !hasAnyPrice(c)),
+    );
+
+    const rows: CardRowData[] = [];
+    let qtySum = 0;
+    let paidSum = 0;
+    let rawSum = 0;
+    let expValSum = 0;
+    let subFeeSum = 0;
+    let upchargeSum = 0;
+    let costSum = 0;
+    let profitSum = 0;
+
+    for (const card of subCards) {
+      const calc = calcMap.get(card.id);
+      if (!calc) continue;
+      const best = (card.targetGrade != null && calc.grades.find((g) => g.grade === card.targetGrade))
+        || calc.grades[calc.grades.length - 1];
+      if (!best) continue;
+
+      const qty = card.quantity;
+      const rawCost = card.pricePaid || card.rawPrice || 0;
+      const pricePaid = card.pricePaid * qty;
+      const rawValue = card.rawPrice * qty;
+      const expectedValue = best.expectedPrice * qty;
+      const submissionFee = (best.totalCost - best.upcharge) * qty;
+      const upcharge = best.upcharge * qty;
+      const gradingCost = best.totalCost * qty;
+      const profit = (best.profit + (deductRaw ? 0 : rawCost)) * qty;
+      const tierInfo = describeGradingFee(card, settings);
+
+      qtySum += qty;
+      paidSum += pricePaid;
+      rawSum += rawValue;
+      expValSum += expectedValue;
+      subFeeSum += submissionFee;
+      upchargeSum += upcharge;
+      costSum += gradingCost;
+      profitSum += profit;
+
+      rows.push({
+        card,
+        companyLabel: COMPANY_LABELS[calc.company] ?? calc.company,
+        tierLabel: tierInfo.label,
+        gradeLabel: expectedGradeLabel(card, best.grade, calc.company),
+        qty,
+        pricePaid,
+        rawValue,
+        expectedValue,
+        submissionFee,
+        upcharge,
+        gradingCost,
+        profit,
+        roi: best.multiplier !== 0 ? `${best.multiplier.toFixed(2)}x` : '',
+      });
+    }
+
+    return {
+      sub,
+      rows,
+      qty: qtySum,
+      pricePaid: paidSum,
+      rawValue: rawSum,
+      expectedValue: expValSum,
+      submissionFee: subFeeSum,
+      upcharge: upchargeSum,
+      gradingCost: costSum,
+      profit: profitSum,
+    };
+  });
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const lines: string[] = [];
+
+  // Report header
+  lines.push([
+    esc('Grading Submissions Report'),
+    esc(`Exported ${dateStr}`),
+    esc(`${sections.length} submission${sections.length !== 1 ? 's' : ''}`),
+    esc(`Raw Cost Deducted: ${deductRaw ? 'Yes' : 'No'}`),
+    esc(`Skip Unpriced: ${skipUnpriced ? 'Yes' : 'No'}`),
+  ].join(','));
+  lines.push('');
+
+  // Top summary table
+  lines.push(esc('SUMMARY'));
+  lines.push([
+    'Submission',
+    'Default Grader',
+    'Cards',
+    'Price Paid',
+    'Raw Value',
+    'Expected Value',
+    'Submission Fees',
+    'Upcharges',
+    'Total Grading Cost',
+    'Expected Profit',
+  ].join(','));
+
+  let grandQty = 0;
+  let grandPaid = 0;
+  let grandRaw = 0;
+  let grandExpVal = 0;
+  let grandSubFee = 0;
+  let grandUpcharge = 0;
+  let grandCost = 0;
+  let grandProfit = 0;
+
+  for (const sec of sections) {
+    grandQty += sec.qty;
+    grandPaid += sec.pricePaid;
+    grandRaw += sec.rawValue;
+    grandExpVal += sec.expectedValue;
+    grandSubFee += sec.submissionFee;
+    grandUpcharge += sec.upcharge;
+    grandCost += sec.gradingCost;
+    grandProfit += sec.profit;
+
+    lines.push([
+      esc(sec.sub.name),
+      esc(sec.sub.defaultCompany ? COMPANY_LABELS[sec.sub.defaultCompany] : 'None'),
+      String(sec.qty),
+      currency(sec.pricePaid),
+      currency(sec.rawValue),
+      currency(sec.expectedValue),
+      currency(sec.submissionFee),
+      currency(sec.upcharge),
+      currency(sec.gradingCost),
+      currency(sec.profit),
+    ].join(','));
+  }
+
+  lines.push([
+    esc('GRAND TOTAL'),
+    '',
+    String(grandQty),
+    currency(grandPaid),
+    currency(grandRaw),
+    currency(grandExpVal),
+    currency(grandSubFee),
+    currency(grandUpcharge),
+    currency(grandCost),
+    currency(grandProfit),
+  ].join(','));
+
+  // Per-submission itemized tables
+  const detailHeaders = [
+    'Card Name',
+    'Set',
+    'Card #',
+    'Game',
+    'Lang',
+    'Qty',
+    'Grader',
+    'Service Tier',
+    'Expected Grade',
+    'Price Paid',
+    'Raw Value',
+    'Expected Value',
+    'Submission Fee',
+    'Upcharge',
+    'Grading Cost',
+    'Expected Profit',
+    'ROI',
+    'Notes',
+  ].join(',');
+
+  for (const sec of sections) {
+    lines.push('');
+    const graderSuffix = sec.sub.defaultCompany ? ` (${COMPANY_LABELS[sec.sub.defaultCompany]})` : '';
+    lines.push(esc(`${sec.sub.name}${graderSuffix}`));
+    lines.push(detailHeaders);
+
+    if (sec.rows.length === 0) {
+      lines.push(esc('(No counted cards in this submission)'));
+    } else {
+      for (const r of sec.rows) {
+        lines.push([
+          esc(r.card.cardName),
+          esc(r.card.set),
+          esc(r.card.cardNumber),
+          esc(r.card.cardGame),
+          esc(r.card.language || 'EN'),
+          String(r.qty),
+          esc(r.companyLabel),
+          esc(r.tierLabel),
+          esc(r.gradeLabel),
+          currency(r.pricePaid),
+          currency(r.rawValue),
+          currency(r.expectedValue),
+          currency(r.submissionFee),
+          currency(r.upcharge),
+          currency(r.gradingCost),
+          currency(r.profit),
+          esc(r.roi),
+          esc(r.card.notes),
+        ].join(','));
+      }
+    }
+
+    lines.push([
+      esc(`SUBTOTAL — ${sec.sub.name}`),
+      '',
+      '',
+      '',
+      '',
+      String(sec.qty),
+      '',
+      '',
+      '',
+      currency(sec.pricePaid),
+      currency(sec.rawValue),
+      currency(sec.expectedValue),
+      currency(sec.submissionFee),
+      currency(sec.upcharge),
+      currency(sec.gradingCost),
+      currency(sec.profit),
+      '',
+      '',
+    ].join(','));
+  }
+
+  // UTF-8 BOM so Excel displays accented characters (e.g. Pokémon) and em-dashes cleanly
+  return '\uFEFF' + lines.join('\r\n');
 }
 
 // ───── Download trigger ─────
