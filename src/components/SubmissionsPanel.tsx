@@ -69,14 +69,16 @@ export default function SubmissionsPanel({
 
   const calcById = new Map(calculations.map((c) => [c.cardId, c]));
 
-  // Profit for the cards matching a predicate (counted cards only), using the
-  // same rule as the summary bar's "Best Grade Profit": each card at its
-  // expected grade (or the top grade when none is set), and the raw card cost
-  // added back when the user has unticked "Remove from profit".
+  // Grading cost and profit for the cards matching a predicate (counted cards
+  // only), using the same rules as the summary bar's "Total Grading Charges"
+  // and "Best Grade Profit": each card at its expected grade (or the top grade
+  // when none is set), and the raw card cost added back when the user has
+  // unticked "Remove from profit".
   const deductRaw = settings.deductRawFromProfit ?? true;
   const skipUnpriced = settings.skipUnpricedCards === true;
-  const profitFor = (pred: (c: GradingCard) => boolean): number => {
-    let p = 0;
+  const statsFor = (pred: (c: GradingCard) => boolean): { cost: number; profit: number } => {
+    let cost = 0;
+    let profit = 0;
     for (const card of cards) {
       if (!pred(card) || !card.includeInTotal) continue;
       if (skipUnpriced && !hasAnyPrice(card)) continue;
@@ -86,18 +88,25 @@ export default function SubmissionsPanel({
         || calc.grades[calc.grades.length - 1];
       if (!best) continue;
       const rawCost = card.pricePaid || card.rawPrice || 0;
-      p += (best.profit + (deductRaw ? 0 : rawCost)) * card.quantity;
+      cost += best.totalCost * card.quantity;
+      profit += (best.profit + (deductRaw ? 0 : rawCost)) * card.quantity;
     }
-    return p;
+    return { cost, profit };
   };
 
   const countFor = (pred: (c: GradingCard) => boolean): number =>
     cards.reduce((n, c) => (pred(c) && !(skipUnpriced && !hasAnyPrice(c)) ? n + c.quantity : n), 0);
 
-  const allProfit = profitFor(() => true);
+  const includedSubIds = new Set(
+    submissions.filter((s) => s.includeInTotal !== false).map((s) => s.id),
+  );
+  const inIncludedSub = (c: GradingCard) => c.submissionId != null && includedSubIds.has(c.submissionId);
+
+  const allStats = statsFor(inIncludedSub);
+  const allCount = countFor(inIncludedSub);
 
   // ── Minimum-qualification status for the active submission ──
-  const activeCards = activeId === ALL ? cards : cards.filter((c) => c.submissionId === activeId);
+  const activeCards = activeId === ALL ? cards.filter(inIncludedSub) : cards.filter((c) => c.submissionId === activeId);
   const minGroups = new Map<string, { company: GradingCompany; tierName: string; minCards: number; count: number }>();
   for (const card of activeCards) {
     if (card.noGrading) continue;
@@ -119,12 +128,16 @@ export default function SubmissionsPanel({
 
       <div className="submissions-list">
         {submissions.map((sub) => {
-          const profit = profitFor((c) => c.submissionId === sub.id);
+          const { cost, profit } = statsFor((c) => c.submissionId === sub.id);
           const count = countFor((c) => c.submissionId === sub.id);
           const active = activeId === sub.id;
           const editing = editingId === sub.id;
+          const included = sub.includeInTotal !== false;
           return (
-            <div key={sub.id} className={`submission-btn${active ? ' submission-btn--active' : ''}`}>
+            <div
+              key={sub.id}
+              className={`submission-btn${active ? ' submission-btn--active' : ''}${included ? '' : ' submission-btn--excluded'}`}
+            >
               {editing ? (
                 <div className="submission-edit">
                   <input
@@ -168,20 +181,48 @@ export default function SubmissionsPanel({
                 </div>
               ) : (
                 <>
-                  <button className="submission-btn__main" onClick={() => onSelect(sub.id)} title="View this submission">
-                    <span className="submission-btn__name">{sub.name}</span>
-                    <span className="submission-btn__meta">
-                      {sub.defaultCompany ? `${COMPANY_LABELS[sub.defaultCompany]} · ` : ''}{count} card{count !== 1 ? 's' : ''} · <span className={profit >= 0 ? 'gain' : 'loss'}>{fmt(profit)}</span>
-                    </span>
-                  </button>
-                  <button
-                    className="submission-btn__edit"
-                    onClick={(e) => { e.stopPropagation(); startEdit(sub); }}
-                    title="Rename or delete this submission"
-                    aria-label="Edit submission"
-                  >
-                    ✎
-                  </button>
+                  <input
+                    type="checkbox"
+                    className="include-check submission-btn__check"
+                    checked={included}
+                    onChange={(e) => onUpdate(sub.id, { includeInTotal: e.target.checked })}
+                    title={included ? 'Counted in All Submissions total (click to exclude)' : 'Excluded from All Submissions total (click to include)'}
+                    aria-label={`Include ${sub.name} in total`}
+                  />
+                  <div className="submission-btn__wrap">
+                    <button className="submission-btn__main" onClick={() => onSelect(sub.id)} title="View this submission">
+                      <span className="submission-btn__name">{sub.name}</span>
+                      <span className="submission-btn__meta">
+                        {sub.defaultCompany ? `${COMPANY_LABELS[sub.defaultCompany]} · ` : ''}{count} card{count !== 1 ? 's' : ''} ·{' '}
+                        <span className="submission-btn__cost" title="Total grading cost (fees + expected upcharges)">Cost {fmt(cost)}</span> ·{' '}
+                        <span className={profit >= 0 ? 'gain' : 'loss'} title="Expected profit">Profit {fmt(profit)}</span>
+                      </span>
+                    </button>
+                    <div className="submission-btn__actions">
+                      <button
+                        className="submission-btn__action"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCopy(sub.id, `${sub.name} (copy)`);
+                        }}
+                        title="Duplicate this submission"
+                        aria-label={`Duplicate ${sub.name}`}
+                      >
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                          <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
+                        </svg>
+                      </button>
+                      <button
+                        className="submission-btn__action"
+                        onClick={(e) => { e.stopPropagation(); startEdit(sub); }}
+                        title="Rename or delete this submission"
+                        aria-label={`Edit ${sub.name}`}
+                      >
+                        ✎
+                      </button>
+                    </div>
+                  </div>
                 </>
               )}
             </div>
@@ -192,9 +233,16 @@ export default function SubmissionsPanel({
           className={`submission-btn submission-btn--all${activeId === ALL ? ' submission-btn--active' : ''}`}
           onClick={() => onSelect(ALL)}
         >
-          <span className="submission-btn__name">All Submissions</span>
+          <span className="submission-btn__name">
+            All Submissions
+            {includedSubIds.size < submissions.length && (
+              <span className="submission-btn__subset"> ({includedSubIds.size}/{submissions.length})</span>
+            )}
+          </span>
           <span className="submission-btn__meta">
-            {countFor(() => true)} cards · <span className={allProfit >= 0 ? 'gain' : 'loss'}>{fmt(allProfit)}</span>
+            {allCount} card{allCount !== 1 ? 's' : ''} ·{' '}
+            <span className="submission-btn__cost" title="Total grading cost across checked submissions">Cost {fmt(allStats.cost)}</span> ·{' '}
+            <span className={allStats.profit >= 0 ? 'gain' : 'loss'} title="Total expected profit across checked submissions">Profit {fmt(allStats.profit)}</span>
           </span>
         </button>
 
