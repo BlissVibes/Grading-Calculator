@@ -16,6 +16,13 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.33.1',
+    date: 'December 1, 2026',
+    items: [
+      { text: 'Renamed "Apply to All Cards" to "Apply to All Cards in Submission" to match its submission-scoped behavior.' },
+    ],
+  },
+  {
     version: '1.4.33.0',
     date: 'December 1, 2026',
     items: [
