@@ -16,6 +16,16 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.35.0',
+    date: 'December 1, 2026',
+    items: [
+      { text: 'Fixed bottom-of-page Company Comparison totals & net profits: Total Fees, Total Upcharges, and Total Cost now properly multiply by card quantity; honors "Remove from profit", "Skip unpriced cards", max-value tier blockers, custom fees/presets, and adds an "Expected" grade tab (default) so numbers reconcile 100% with the Summary Bar.' },
+      { text: 'Fixed expanded-row Company Comparison so "Your pick" matches the card row above it (tier blockers, custom fees, and "Remove from profit"), and fixed the table row Profit/Multiplier columns and Grade 10 sort to stay in sync.' },
+      { text: 'Fixed Summary Bar & Submissions Panel consistency: excluded "No Grading" cards from card counts and Total Invested, weighted "Avg Each" multiplier by card quantity (respecting "Remove from profit" and break-even cards), and scoped Tier Minimums to counted cards only.' },
+      { text: 'Fixed ARS double-upcharge (removed flat upcharges on top of tier step-ups) and aligned CSV export/import math (service levels, effective Grade 10 prices, ROI, and $0 custom fees).' },
+    ],
+  },
+  {
     version: '1.4.34.1',
     date: 'December 1, 2026',
     items: [

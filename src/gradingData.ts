@@ -231,11 +231,10 @@ export const ARS_FEES: CompanyFeeStructure = {
       maxDeclaredValue: 2499,
     },
   ],
+  // ARS prices by declared-value tier (getEligibleTier steps cards up to the
+  // covering tier), so no separate additive flat upcharge is applied.
   valueUpcharges: [
-    { minValue: 0, maxValue: 499, fee: 0 },
-    { minValue: 500, maxValue: 999, fee: 30 },
-    { minValue: 1000, maxValue: 2499, fee: 60 },
-    { minValue: 2500, maxValue: null, fee: 100 },
+    { minValue: 0, maxValue: null, fee: 0 },
   ],
   shippingEstimate: 12,
   pricingUrl: 'https://www.arsgrading.com/pricing',
