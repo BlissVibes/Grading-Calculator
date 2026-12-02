@@ -183,20 +183,31 @@ export default function App() {
 
   // Import handler
   const handleImport = useCallback((content: string, filename: string) => {
-    const { cards: imported, error } = parseImport(content, filename);
+    const { cards: imported, submissions: importedSubs, error } = parseImport(content, filename);
     if (error) {
       setErrors((prev) => [...prev, error]);
       return;
     }
-    // Apply default company and detect language for imported cards
+
+    if (importedSubs && importedSubs.length > 0) {
+      // Round-trip Submissions Report CSV: recreate each submission and its cards.
+      // If the workspace only has a single empty default submission, replace it.
+      const replaceEmpty = submissions.length === 1 && cards.length === 0;
+      setSubmissions((prev) => (replaceEmpty ? importedSubs : [...prev, ...importedSubs]));
+      setCards((prev) => [...prev, ...imported]);
+      setActiveSubmissionId(importedSubs.length === 1 ? importedSubs[0].id : ALL);
+      return;
+    }
+
+    // Apply default company (only when the CSV didn't specify one) and detect language
     const withDefaults = imported.map((c) => ({
       ...c,
-      company: targetCompany,
+      company: c.company ?? targetCompany,
       language: c.language || detectLanguage(c.cardName) || settings.defaultLanguage,
       submissionId: targetSubmissionId,
     }));
     setCards((prev) => [...prev, ...withDefaults]);
-  }, [targetCompany, settings.defaultLanguage, targetSubmissionId]);
+  }, [targetCompany, settings.defaultLanguage, targetSubmissionId, submissions.length, cards.length]);
 
   // Card CRUD
   const updateCard = useCallback((id: string, updates: Partial<GradingCard>) => {
