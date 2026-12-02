@@ -67,8 +67,10 @@ export default function SummaryBar({ cards, calculations, deductRawFromProfit, o
   // Headline grading cost = submission fees + the upcharge owed at the expected
   // grade (target grade if set, else top grade).
   const totalGradingCharges = totalSubmission + totalPotentialUpcharge;
-  const avgMultiplier = gradeCount > 0 ? totalMultiplier / gradeCount : 0;
+  const avgEachMultiplier = gradeCount > 0 ? totalMultiplier / gradeCount : 0;
+  const avgTotalMultiplier = totalRawCost > 0 ? totalBestProfit / totalRawCost : 0;
   const profitClass = totalBestProfit > 0 ? 'summary-stat--gain' : totalBestProfit < 0 ? 'summary-stat--loss' : '';
+  const multClass = (v: number) => (v > 0 ? 'gain' : v < 0 ? 'loss' : '');
 
   return (
     <div className="summary-bar">
@@ -120,9 +122,16 @@ export default function SummaryBar({ cards, calculations, deductRawFromProfit, o
           <span className="summary-stat__sublabel">excludes raw cost</span>
         )}
       </div>
-      <div className={`summary-stat summary-stat--compact ${avgMultiplier > 0 ? 'summary-stat--gain' : avgMultiplier < 0 ? 'summary-stat--loss' : ''}`}>
-        <span className="summary-stat__label">Avg Multiplier</span>
-        <span className="summary-stat__value">{avgMultiplier.toFixed(2)}x</span>
+      <div className={`summary-stat summary-stat--mult ${avgTotalMultiplier > 0 ? 'summary-stat--gain' : avgTotalMultiplier < 0 ? 'summary-stat--loss' : ''}`}>
+        <div className="summary-mult__half" title="Best Grade Profit divided by Total Raw Card Cost across the whole batch">
+          <span className="summary-mult__sub">Avg of Total</span>
+          <span className={`summary-mult__val ${multClass(avgTotalMultiplier)}`}>{avgTotalMultiplier.toFixed(2)}x</span>
+        </div>
+        <div className="summary-mult__divider" />
+        <div className="summary-mult__half" title="Simple average of each individual card's multiplier">
+          <span className="summary-mult__sub">Avg Each</span>
+          <span className={`summary-mult__val ${multClass(avgEachMultiplier)}`}>{avgEachMultiplier.toFixed(2)}x</span>
+        </div>
       </div>
     </div>
   );
