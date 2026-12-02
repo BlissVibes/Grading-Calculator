@@ -16,6 +16,14 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.34.0',
+    date: 'December 1, 2026',
+    items: [
+      { text: 'Round-trip CSV import/export: drop a Grading Calculator Submissions Report CSV right back into the import area on another computer to recreate all submissions, cards, graders, service tiers, custom fees, Grade 9/10 values, expected grades, and PriceCharting links.' },
+      { text: 'Re-importing a table Collectr-format CSV exported from the calculator now also preserves its extra grading columns (language, Grade 9/10 prices, company, tier, Pokemon Center flag, and PriceCharting link).' },
+    ],
+  },
+  {
     version: '1.4.33.1',
     date: 'December 1, 2026',
     items: [
