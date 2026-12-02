@@ -16,6 +16,14 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.34.1',
+    date: 'December 1, 2026',
+    items: [
+      { text: 'Split the summary bar\'s Avg Multiplier box horizontally into "Avg of Total" (Best Grade Profit ÷ Total Raw Card Cost) and "Avg Each" (simple average of each card\'s multiplier) while keeping the bar compact.' },
+      { text: 'Added total multiplier (Profit ÷ Raw Card Cost) to each submission tab and the All Submissions total.' },
+    ],
+  },
+  {
     version: '1.4.34.0',
     date: 'December 1, 2026',
     items: [
