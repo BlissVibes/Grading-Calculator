@@ -289,7 +289,7 @@ export default function App() {
         setCards((cs) =>
           cs.map((c) =>
             c.submissionId === id && !c.noGrading
-              ? { ...c, company: nextCompany, serviceLevel: null }
+              ? { ...c, company: nextCompany, serviceLevel: null, feePresetId: null, customGradingFee: null }
               : c,
           ),
         );
@@ -420,7 +420,7 @@ export default function App() {
     const viewIds = new Set(viewCards.map((c) => c.id));
     setCards((prev) =>
       prev.map((c) => {
-        if (!viewIds.has(c.id)) return c;
+        if (!viewIds.has(c.id) || c.noGrading) return c;
         const company = settings.defaultCompany;
         const requestedTier = company ? settings.defaultServiceLevel[company] : null;
         const serviceLevel = company && requestedTier

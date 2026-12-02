@@ -1,6 +1,6 @@
 import type { GradingCard, CardCalculation, GradeNumber, AppSettings, Submission } from './types';
 import { COMPANY_LABELS, TEN_VARIANTS } from './types';
-import { hasAnyPrice, resolveTenVariant, describeGradingFee } from './gradingCalculator';
+import { hasAnyPrice, resolveTenVariant, describeGradingFee, effectiveGradeValue } from './gradingCalculator';
 
 // ───── Sort Options ─────
 
@@ -115,9 +115,15 @@ export function exportCSV(
     const g9 = getGrade(card.id, 9);
     const g10 = getGrade(card.id, 10);
     const calc = calcMap.get(card.id);
-    const company = card.company ?? settings.defaultCompany ?? '';
-    const serviceLevel = card.serviceLevel ??
-      (settings.defaultCompany ? settings.defaultServiceLevel[settings.defaultCompany] : '') ?? '';
+    const company = calc?.company ?? card.company ?? settings.defaultCompany ?? '';
+    const serviceLevel = calc?.serviceLevel ?? card.serviceLevel ?? '';
+    const deductRaw = settings.deductRawFromProfit ?? true;
+    const rawCost = card.pricePaid || card.rawPrice || 0;
+    const g9Profit = g9 ? g9.profit + (deductRaw ? 0 : rawCost) : 0;
+    const g10Profit = g10 ? g10.profit + (deductRaw ? 0 : rawCost) : 0;
+    const g9Mult = g9 && rawCost > 0 ? g9Profit / rawCost : 0;
+    const g10Mult = g10 && rawCost > 0 ? g10Profit / rawCost : 0;
+    const g10Price = company ? effectiveGradeValue(card, 10, company as GradingCard['company'] & string) : (card.gradeValues[10] ?? 0);
 
     // Collectr columns
     const collectrCols = [
@@ -135,11 +141,11 @@ export function exportCSV(
     const extraCols = [
       esc(card.language || 'EN'),
       money(card.gradeValues[9]),
-      money(card.gradeValues[10]),
-      money(g9?.profit),
-      money(g10?.profit),
-      (g9?.multiplier ?? 0).toFixed(2),
-      (g10?.multiplier ?? 0).toFixed(2),
+      money(g10Price),
+      money(g9Profit),
+      money(g10Profit),
+      g9Mult.toFixed(2),
+      g10Mult.toFixed(2),
       esc(company),
       esc(serviceLevel),
       money(g10?.gradingFee),
@@ -159,8 +165,9 @@ export function exportCSV(
 // ───── Formatted Submissions Report CSV ─────
 
 function currency(n: number): string {
-  const abs = Math.abs(n).toFixed(2);
-  return n < 0 ? `-$${abs}` : `$${abs}`;
+  const clean = Math.abs(n) < 0.005 ? 0 : n;
+  const abs = Math.abs(clean).toFixed(2);
+  return clean < 0 ? `-$${abs}` : `$${abs}`;
 }
 
 function expectedGradeLabel(card: GradingCard, grade: GradeNumber, company: CardCalculation['company']): string {
@@ -250,8 +257,10 @@ export function exportSubmissionsCSV(
       const submissionFee = (best.totalCost - best.upcharge) * qty;
       const upcharge = best.upcharge * qty;
       const gradingCost = best.totalCost * qty;
-      const profit = (best.profit + (deductRaw ? 0 : rawCost)) * qty;
+      const unitProfit = best.profit + (deductRaw ? 0 : rawCost);
+      const profit = unitProfit * qty;
       const tierInfo = describeGradingFee(card, settings);
+      const roiVal = rawCost > 0 ? unitProfit / rawCost : 0;
 
       qtySum += qty;
       paidSum += pricePaid;
@@ -275,7 +284,7 @@ export function exportSubmissionsCSV(
         upcharge,
         gradingCost,
         profit,
-        roi: best.multiplier !== 0 ? `${best.multiplier.toFixed(2)}x` : '',
+        roi: rawCost > 0 ? `${roiVal.toFixed(2)}x` : '',
       });
     }
 
