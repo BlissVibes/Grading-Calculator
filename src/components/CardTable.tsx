@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { GradingCard, GradingCompany, GradeNumber, CardCalculation, AppSettings, CompanyFeeStructure, TenVariantKey } from '../types';
 import { GRADING_COMPANIES, COMPANY_LABELS, CARD_GAMES, TEN_VARIANTS, PREMIUM_TENS, TEN_VARIANT_COMPANY, COMPANY_STANDARD_TEN } from '../types';
 import { COMPANY_FEES } from '../gradingData';
-import { compareCompanies, estimatePsaUpcharge, calculateCard, describeGradingFee, resolveTenVariant, effectiveGradeValue } from '../gradingCalculator';
+import { compareCompanies, estimatePsaUpcharge, calculateCard, describeGradingFee, resolveTenVariant, effectiveGradeValue, getCardMaxValue, isTierBlockedForValue, getEligibleTier, getServiceLevels } from '../gradingCalculator';
 import { isPkcEligible } from '../pokemonCenterCards';
 import NumberStepper from './NumberStepper';
 import type { LookupStatus } from '../priceLookup';
@@ -932,12 +932,30 @@ function CardRow({ card, gradeResults, settings, expanded, lookupStatus, profitT
               <CompanyInfoPopover fees={COMPANY_FEES[effectiveCompany]} />
             )}
           </div>
-          {effectiveCompany && !card.noGrading && (
+          {effectiveCompany && !card.noGrading && (() => {
+            const levels = getServiceLevels(effectiveCompany, settings);
+            const cardMaxVal = getCardMaxValue(card, effectiveCompany, settings);
+            const defaultTierId = settings.defaultServiceLevel[effectiveCompany];
+            const defaultTier = levels.find((l) => l.id === defaultTierId) ?? levels[0];
+            const defaultBlocked = isTierBlockedForValue(defaultTier, cardMaxVal, levels);
+            const requestedTierId = card.serviceLevel ?? defaultTierId;
+            const eligibleTier = getEligibleTier(effectiveCompany, requestedTierId, cardMaxVal, settings);
+            const wasAutoBumped = eligibleTier.id !== requestedTierId;
+            const selectValue = feeInfo.source === 'preset'
+              ? `preset:${card.feePresetId}`
+              : card.customGradingFee != null
+                ? '__custom'
+                : wasAutoBumped
+                  ? eligibleTier.id
+                  : (card.serviceLevel ?? '');
+            return (
             <div style={{ display: 'flex', alignItems: 'center', gap: 3, justifyContent: 'center', marginTop: 2 }}>
               <select
                 className="company-cell-select"
-                value={feeInfo.source === 'preset' ? `preset:${card.feePresetId}` : card.customGradingFee != null ? '__custom' : (card.serviceLevel ?? '')}
-                title={`Grading price: ${feeInfo.label}`}
+                value={selectValue}
+                title={wasAutoBumped
+                  ? `Grading price: ${feeInfo.label} (auto-selected because card value ${fmtMoney(cardMaxVal)} exceeds lower tier limits)`
+                  : `Grading price: ${feeInfo.label}`}
                 onChange={(e) => {
                   const v = e.target.value;
                   if (v === '__custom') {
@@ -952,14 +970,25 @@ function CardRow({ card, gradeResults, settings, expanded, lookupStatus, profitT
                       });
                     }
                   } else {
+                    const pickedTier = v ? levels.find((l) => l.id === v) : defaultTier;
+                    if (pickedTier && isTierBlockedForValue(pickedTier, cardMaxVal, levels)) return;
                     onUpdate({ serviceLevel: v || null, customGradingFee: null, feePresetId: null });
                   }
                 }}
               >
-                <option value="">Default</option>
-                {COMPANY_FEES[effectiveCompany].serviceLevels.map((sl) => (
-                  <option key={sl.id} value={sl.id}>{sl.name}</option>
-                ))}
+                <option value="" disabled={defaultBlocked}>
+                  {defaultBlocked
+                    ? `Default — ${defaultTier.name} (max ${fmtMoney(defaultTier.maxDeclaredValue!)})`
+                    : 'Default'}
+                </option>
+                {levels.map((sl) => {
+                  const blocked = isTierBlockedForValue(sl, cardMaxVal, levels);
+                  return (
+                    <option key={sl.id} value={sl.id} disabled={blocked}>
+                      {sl.name}{blocked ? ` (max ${fmtMoney(sl.maxDeclaredValue!)})` : ''}
+                    </option>
+                  );
+                })}
                 <option value="__custom">Custom $…</option>
                 {presets.length > 0 && (
                   <optgroup label="Presets">
@@ -1002,7 +1031,8 @@ function CardRow({ card, gradeResults, settings, expanded, lookupStatus, profitT
                 </a>
               )}
             </div>
-          )}
+            );
+          })()}
           {/* Premium "10" grade selector — only the variant(s) for this card's
               grader, and only when the card has such prices. */}
           {!card.noGrading && (() => {
