@@ -57,7 +57,7 @@ export default function FileDropZone({ onImport, onClearAll, hasCards }: Props) 
           Drop CSV files here or <span className="drop-zone__link">browse</span>
         </div>
         <div className="drop-zone__hint">
-          Supports Collectr CSV, TCGPlayer CSV, and TCGPlayer text exports
+          Supports Grading Calculator CSV, Collectr CSV, TCGPlayer CSV, and TCGPlayer text exports
         </div>
       </div>
 

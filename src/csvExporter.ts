@@ -387,6 +387,9 @@ export function exportSubmissionsCSV(
     'Expected Profit',
     'ROI',
     'Notes',
+    'Grade 9 Value',
+    'Grade 10 Value',
+    'PriceCharting URL',
   ].join(',');
 
   for (const sec of sections) {
@@ -399,6 +402,8 @@ export function exportSubmissionsCSV(
       lines.push(esc('(No counted cards in this submission)'));
     } else {
       for (const r of sec.rows) {
+        const g9 = r.card.gradeValues[9] ?? 0;
+        const g10 = r.card.gradeValues[10] ?? 0;
         lines.push([
           esc(r.card.cardName),
           esc(r.card.set),
@@ -418,6 +423,9 @@ export function exportSubmissionsCSV(
           currency(r.profit),
           esc(r.roi),
           esc(r.card.notes),
+          g9 > 0 ? currency(g9) : '',
+          g10 > 0 ? currency(g10) : '',
+          esc(r.card.priceChartingUrl ?? ''),
         ].join(','));
       }
     }
@@ -439,6 +447,9 @@ export function exportSubmissionsCSV(
       currency(sec.upcharge),
       currency(sec.gradingCost),
       currency(sec.profit),
+      '',
+      '',
+      '',
       '',
       '',
     ].join(','));
