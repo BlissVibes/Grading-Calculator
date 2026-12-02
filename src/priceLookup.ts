@@ -186,16 +186,23 @@ function buildQuery(card: GradingCard): string {
     parts.push(card.set);
   }
 
-  // Card game helps disambiguate on PriceCharting (e.g. "pokemon" prefix)
+  // Card game helps disambiguate on PriceCharting (e.g. "pokemon" prefix).
+  // If the user typed another game right in the card name (e.g. "pocahontas
+  // and meeko lorcana 227") while leaving the dropdown at its Pokémon default,
+  // don't prepend "pokemon" on top of it.
   if (card.cardGame) {
-    // PriceCharting uses simplified game names
+    const lowerName = (card.cardName ?? '').toLowerCase();
+    const otherGameInName = /\b(lorcana|one\s*piece|dragon\s*ball|digimon|gundam|yugioh|yu-gi-oh|magic\s+the\s+gathering|mtg)\b/i.test(lowerName);
     const gameMap: Record<string, string> = {
       'Pokémon': 'pokemon',
       'Magic: The Gathering': 'magic the gathering',
       'Yu-Gi-Oh!': 'yugioh',
+      'Lorcana': 'lorcana',
     };
     const mapped = gameMap[card.cardGame];
-    if (mapped) parts.unshift(mapped);
+    if (mapped && !(card.cardGame === 'Pokémon' && otherGameInName) && !lowerName.includes(mapped)) {
+      parts.unshift(mapped);
+    }
   }
 
   // Pokemon Center stamped cards are listed separately on PriceCharting

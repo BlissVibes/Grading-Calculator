@@ -16,6 +16,19 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.33.0',
+    date: 'December 1, 2026',
+    items: [
+      { text: 'Updated PSA grading tiers and re-tier upcharge ladder to December 2026 pricing: Bulk (Collectors Club) $31.99 (15-card min, $500 max), Value $39.99 ($500 max), Standard $59.99 ($1,000 max), Priority $79.99 ($1,500 max), Express $199 ($2,500 max), Super Express $349 ($5,000 max), Premier $599 ($10,000 max), and Premium 1 $999 ($25,000 max).' },
+      { text: 'Updated Beckett (BGS) tiers to current official pricing: Base (No Subgrades) $14.95, Base (Subgrades) $17.95, Standard $34.95, Express $79.95, and Priority $124.95.' },
+      { text: 'Updated TAG tiers to current official pricing (Value $29.95, Base $39.95, Standard $59.95, Priority $79.95, Express $149.95, Premier $299.95) and refreshed CGC/PSG turnaround estimates.' },
+      { text: 'Added per-card max-value tier blockers: service tiers whose max declared/insured value is below a card\'s value are disabled in the tier selector, and cards automatically step up to the lowest eligible tier.' },
+      { text: 'Updated upcharge modeling: CGC now computes tier-bump upcharges (including Unlimited Value above $100k) when graded value exceeds a tier cap, matching PSA; Beckett, TAG, and PSG remain $0 value upcharge.' },
+      { text: 'Lorcana & typo-tolerant price lookup: added Disney Lorcana set/Lorcast lookup support, embedded game detection (e.g. typing "pocahantas and meeko lorcana 227" in the card name box), "&" ↔ "and" normalization, and minor-typo fuzzy matching.' },
+      { text: 'Fixed copied-submission editing & totals: unchecking cards now updates the submission tab card count, editing a submission\'s grader via ✎ updates its cards immediately, and "Apply to All Cards", presets, and Select All / Clear now scope to the active submission instead of overwriting other submissions.' },
+    ],
+  },
+  {
     version: '1.4.32.0',
     date: 'November 30, 2026',
     items: [

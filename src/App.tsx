@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { GradingCard, GradingCompany, GradeNumber, TenVariantKey, AppSettings, Submission } from './types';
-import { DEFAULT_SETTINGS, PREMIUM_TENS } from './types';
+import { DEFAULT_SETTINGS, GRADING_COMPANIES, PREMIUM_TENS } from './types';
+import { COMPANY_FEES } from './gradingData';
 import { parseImport } from './csvParser';
 import { exportSubmissionsCSV, downloadCSV } from './csvExporter';
-import { calculateAll } from './gradingCalculator';
+import { calculateAll, getCardMaxValue, getEligibleTier } from './gradingCalculator';
 import { lookupCard, lookupBatch, applyPricesToCard, detectLanguage, fieldsFromMatch, importFieldsFromResult, linkKey } from './priceLookup';
 import SiteHeader from './components/SiteHeader';
 import type { LookupStatus } from './priceLookup';
@@ -78,6 +79,15 @@ function loadSettings(): AppSettings {
       if (pc && pc.type === 'percent' && pc.value === 20) { pc.type = 'flat'; pc.value = 20; }
       localStorage.setItem('gc_promo_express20_v2', '1');
     }
+    // Ensure saved defaultServiceLevel IDs still exist after tier updates
+    const nextLevels = { ...DEFAULT_SETTINGS.defaultServiceLevel, ...s.defaultServiceLevel };
+    for (const company of GRADING_COMPANIES) {
+      const levels = COMPANY_FEES[company].serviceLevels;
+      if (!levels.some((l) => l.id === nextLevels[company])) {
+        nextLevels[company] = DEFAULT_SETTINGS.defaultServiceLevel[company];
+      }
+    }
+    s.defaultServiceLevel = nextLevels;
     return s;
   } catch { return DEFAULT_SETTINGS; }
 }
@@ -198,8 +208,9 @@ export default function App() {
   }, []);
 
   const setAllIncluded = useCallback((included: boolean) => {
-    setCards((prev) => prev.map((c) => ({ ...c, includeInTotal: included })));
-  }, []);
+    const viewIds = new Set(viewCards.map((c) => c.id));
+    setCards((prev) => prev.map((c) => (viewIds.has(c.id) ? { ...c, includeInTotal: included } : c)));
+  }, [viewCards]);
 
   const addCard = useCallback(() => {
     // Apply the default expected grade. A premium "10+" default (e.g. Black
@@ -260,7 +271,20 @@ export default function App() {
   }, []);
 
   const updateSubmission = useCallback((id: string, patch: Partial<Submission>) => {
-    setSubmissions((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+    setSubmissions((prev) => {
+      const existing = prev.find((s) => s.id === id);
+      if (existing && patch.defaultCompany !== undefined && patch.defaultCompany !== existing.defaultCompany) {
+        const nextCompany = patch.defaultCompany;
+        setCards((cs) =>
+          cs.map((c) =>
+            c.submissionId === id && !c.noGrading
+              ? { ...c, company: nextCompany, serviceLevel: null }
+              : c,
+          ),
+        );
+      }
+      return prev.map((s) => (s.id === id ? { ...s, ...patch } : s));
+    });
   }, []);
 
   const deleteSubmission = useCallback((id: string) => {
@@ -379,35 +403,44 @@ export default function App() {
   }, []);
 
   const handleApplyToAll = useCallback(() => {
-    // Stamp the default grader + tier on every card and drop per-card price
-    // overrides so the chosen tier really is what every card is charged.
+    // Stamp the default grader + tier on every card in the active submission
+    // (clamped to each card's lowest eligible tier if its value exceeds that
+    // tier's cap) and drop per-card price overrides.
+    const viewIds = new Set(viewCards.map((c) => c.id));
     setCards((prev) =>
-      prev.map((c) => ({
-        ...c,
-        company: settings.defaultCompany,
-        serviceLevel: settings.defaultCompany
-          ? settings.defaultServiceLevel[settings.defaultCompany]
-          : null,
-        customGradingFee: null,
-        feePresetId: null,
-      }))
+      prev.map((c) => {
+        if (!viewIds.has(c.id)) return c;
+        const company = settings.defaultCompany;
+        const requestedTier = company ? settings.defaultServiceLevel[company] : null;
+        const serviceLevel = company && requestedTier
+          ? getEligibleTier(company, requestedTier, getCardMaxValue(c, company, settings), settings).id
+          : null;
+        return {
+          ...c,
+          company,
+          serviceLevel,
+          customGradingFee: null,
+          feePresetId: null,
+        };
+      })
     );
-  }, [settings.defaultCompany, settings.defaultServiceLevel]);
+  }, [settings, viewCards]);
 
-  // Apply a saved fee preset to every card (switching grader too if the preset
-  // names one). Cards marked "No Grading" are left alone.
+  // Apply a saved fee preset to every card in the active submission (switching
+  // grader too if the preset names one). Cards marked "No Grading" are left alone.
   const handleApplyPreset = useCallback((presetId: string) => {
     const preset = (settings.feePresets ?? []).find((p) => p.id === presetId);
     if (!preset) return;
+    const viewIds = new Set(viewCards.map((c) => c.id));
     setCards((prev) =>
-      prev.map((c) => (c.noGrading ? c : {
+      prev.map((c) => (!viewIds.has(c.id) || c.noGrading ? c : {
         ...c,
         feePresetId: preset.id,
         customGradingFee: preset.price,
         ...(preset.company ? { company: preset.company, serviceLevel: null } : {}),
       }))
     );
-  }, [settings.feePresets]);
+  }, [settings.feePresets, viewCards]);
 
   // Quick-add a preset from the company bar (full editing lives in Settings).
   const handleAddPreset = useCallback(() => {

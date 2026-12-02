@@ -422,6 +422,7 @@ function normalizeForMatch(s: string): string {
     .toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // "Pokémon" -> "pokemon"
     .replace(/['']/g, '')            // remove apostrophes
+    .replace(/&/g, ' and ')          // "Pocahontas & Meeko" == "Pocahontas and Meeko"
     .replace(/[-–—]/g, ' ')          // dashes to spaces
     .replace(/\+/g, ' plus ')        // "LR++" -> "lr plus plus" (Gundam rarity tiers stay distinct)
     .replace(/[^a-z0-9#.\s]/g, ' ') // strip special chars
@@ -431,6 +432,31 @@ function normalizeForMatch(s: string): string {
 
 function tokenize(s: string): string[] {
   return normalizeForMatch(s).split(' ').filter(Boolean);
+}
+
+/** Fast bounded Levenshtein distance for catching minor spelling typos (e.g. "pocahantas" -> "pocahontas"). */
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 2) return 3;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const curr = [i];
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = curr;
+  }
+  return prev[n];
+}
+
+function tokensFuzzyMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  const minLen = Math.min(a.length, b.length);
+  if (minLen < 5) return false;
+  const maxDist = minLen >= 9 ? 2 : 1;
+  return editDistance(a, b) <= maxDist;
 }
 
 // Keywords that indicate a sealed product or compilation — not an individual card page
@@ -526,12 +552,16 @@ function scoreResult(query: string, resultTitle: string, resultUrl?: string): nu
 
   let score = 0;
 
+  const GENERIC_TOKENS = ['pokemon', 'magic', 'yugioh', 'lorcana', 'disney', 'the', 'gathering', 'japanese', 'korean', 'chinese', 'german', 'french', 'italian', 'spanish', 'portuguese'];
+
   // Count how many query tokens appear in the title
   for (const qt of qTokens) {
     // Skip generic game-name tokens for scoring — they add noise
-    if (['pokemon', 'magic', 'yugioh', 'the', 'gathering', 'japanese', 'korean', 'chinese', 'german', 'french'].includes(qt)) continue;
+    if (GENERIC_TOKENS.includes(qt)) continue;
     if (tTokens.some((tt) => tt === qt)) {
       score += 10; // exact token match
+    } else if (tTokens.some((tt) => tokensFuzzyMatch(tt, qt))) {
+      score += 8;  // minor-typo match (e.g. "pocahantas" -> "pocahontas")
     } else if (tTokens.some((tt) => tt.includes(qt) || qt.includes(tt))) {
       score += 5;  // partial token match
     }
@@ -539,17 +569,20 @@ function scoreResult(query: string, resultTitle: string, resultUrl?: string): nu
 
   // Penalize if the title has many extra tokens the query doesn't have
   const extraTokens = tTokens.filter(
-    (tt) => !qTokens.some((qt) => tt === qt || tt.includes(qt) || qt.includes(tt))
+    (tt) => !qTokens.some((qt) => tt === qt || tt.includes(qt) || qt.includes(tt) || tokensFuzzyMatch(tt, qt))
   );
   score -= extraTokens.length * 1;
 
   // Bonus: title contains the card name substring
   // Extract card name (first significant part of query, before numbers/set)
-  const GENERIC_TOKENS = ['pokemon', 'magic', 'yugioh', 'the', 'gathering', 'japanese', 'korean', 'chinese', 'german', 'french', 'italian', 'spanish', 'portuguese'];
   const cardNamePart = qTokens.filter((t) => !/^#?\d+$/.test(t) && !GENERIC_TOKENS.includes(t));
   const cardNameStr = cardNamePart.join(' ');
-  if (cardNameStr && tNorm.includes(cardNameStr)) {
-    score += 20; // card name appears as substring in title
+  const distinctiveNameTokens = cardNamePart.filter((t) => t.length > 2 && t !== 'and' && t !== 'of');
+  const allNameTokensMatched = distinctiveNameTokens.length > 0 && distinctiveNameTokens.every((qt) =>
+    tTokens.some((tt) => tt === qt || tt.includes(qt) || qt.includes(tt) || tokensFuzzyMatch(tt, qt)),
+  );
+  if ((cardNameStr && tNorm.includes(cardNameStr)) || allNameTokensMatched) {
+    score += 20; // card name appears in title
   }
 
   // Penalty: result is missing the primary subject word of the card name.
@@ -560,7 +593,7 @@ function scoreResult(query: string, resultTitle: string, resultUrl?: string): nu
   if (primarySubject) {
     const slug = (resultUrl ?? '').toLowerCase();
     const subjectPresent =
-      tTokens.some((tt) => tt === primarySubject || tt.includes(primarySubject) || primarySubject.includes(tt)) ||
+      tTokens.some((tt) => tt === primarySubject || tt.includes(primarySubject) || primarySubject.includes(tt) || tokensFuzzyMatch(tt, primarySubject)) ||
       slug.includes(primarySubject);
     if (!subjectPresent) score -= 60;
   }
@@ -571,7 +604,7 @@ function scoreResult(query: string, resultTitle: string, resultUrl?: string): nu
   // awarded when the card name ALSO matches.  This prevents "Hop's Trevenant 237"
   // beating "Pikachu 237" when we searched for "Pikachu 237".
   const queryCardNum = extractCardNumber(query);
-  const hasCardNameMatch = !!(cardNameStr && tNorm.includes(cardNameStr));
+  const hasCardNameMatch = !!(cardNameStr && tNorm.includes(cardNameStr)) || allNameTokensMatched;
   if (queryCardNum) {
     const resultNums = extractAllNumbers(resultTitle);
 
@@ -737,7 +770,7 @@ function rankResults(query: string, results: SearchResult[]): SearchResult[] {
 // back apart using the same shape buildQuery() on the client produces:
 //   "<game> [<language>] <name> <number> <set> [pokemon center]"
 
-type Game = 'pokemon' | 'magic' | 'yugioh' | 'dragonball' | 'onepiece' | 'digimon' | 'gundam';
+type Game = 'pokemon' | 'magic' | 'yugioh' | 'dragonball' | 'onepiece' | 'digimon' | 'gundam' | 'lorcana';
 
 interface StructuredQuery {
   game: Game | null;
@@ -756,7 +789,35 @@ const GAME_WORDS: Record<string, Game> = {
   'one piece': 'onepiece', 'onepiece': 'onepiece',
   'digimon': 'digimon',
   'gundam': 'gundam', 'gundam card game': 'gundam',
+  'lorcana': 'lorcana', 'disney lorcana': 'lorcana',
 };
+
+/**
+ * Detect a game keyword embedded in free-typed card name text (e.g.
+ * "pocahantas and meeko lorcana 227" while the Game dropdown is still Pokémon).
+ * Only triggers when removing the keyword leaves a non-empty card name.
+ */
+const EMBEDDED_GAME_PATTERNS: { re: RegExp; game: Game }[] = [
+  { re: /\bdisney\s+lorcana\b/i, game: 'lorcana' },
+  { re: /\blorcana\b/i, game: 'lorcana' },
+  { re: /\bone\s*piece\b/i, game: 'onepiece' },
+  { re: /\bdragon\s*ball\b/i, game: 'dragonball' },
+  { re: /\bdigimon\b/i, game: 'digimon' },
+  { re: /\bgundam\b/i, game: 'gundam' },
+  { re: /\byu-?gi-?oh!?\b/i, game: 'yugioh' },
+  { re: /\bmagic\s+the\s+gathering\b/i, game: 'magic' },
+  { re: /\bmtg\b/i, game: 'magic' },
+];
+
+function extractEmbeddedGame(name: string): { game: Game; name: string } | null {
+  for (const { re, game } of EMBEDDED_GAME_PATTERNS) {
+    if (re.test(name)) {
+      const cleaned = name.replace(re, ' ').replace(/\s+/g, ' ').trim();
+      if (cleaned) return { game, name: cleaned };
+    }
+  }
+  return null;
+}
 
 /**
  * Card numbers that carry their set code: "FB10-059" (Dragon Ball Fusion World),
@@ -782,7 +843,7 @@ function splitSetCodeNumber(text: string): { name: string; number: string } | nu
 function parseFreeTextQuery(q: string): StructuredQuery {
   let rest = q.trim();
   let game: Game | null = null;
-  const gm = rest.match(/^(pokemon|magic the gathering|yugioh)\s+/i);
+  const gm = rest.match(/^(pokemon|magic the gathering|yugioh|disney lorcana|lorcana)\s+/i);
   if (gm) { game = GAME_WORDS[gm[1].toLowerCase()] ?? null; rest = rest.slice(gm[0].length); }
   let lang: string | null = null;
   const lm = rest.match(/^(japanese|korean|chinese|german|french|italian|spanish|portuguese)\s+/i);
@@ -792,17 +853,24 @@ function parseFreeTextQuery(q: string): StructuredQuery {
   const nm = rest.match(/^(.+?)\s+(#?\d{1,4}(?:\/\d{1,4})?|[A-Za-z]{1,4}\d{0,3}-\d{2,4})(?:\s+(.*))?$/);
   if (nm) {
     const trailing = (nm[3] ?? '').trim();
+    const emb = extractEmbeddedGame(nm[1]);
+    const finalGame = emb ? emb.game : game;
+    const baseName = emb ? emb.name : nm[1];
     // A set-code number already names the set, so what follows it is the
     // printing ("son goku st01-004 alt art"), not a set.
     if (isSetCodeNumber(nm[2])) {
-      return { game, lang, name: canonicalizeVariantTerms(`${nm[1]} ${trailing}`), number: nm[2], set: '', pokemonCenter };
+      return { game: finalGame, lang, name: canonicalizeVariantTerms(`${baseName} ${trailing}`), number: nm[2], set: '', pokemonCenter };
     }
-    return { game, lang, name: canonicalizeVariantTerms(nm[1]), number: nm[2], set: trailing, pokemonCenter };
+    return { game: finalGame, lang, name: canonicalizeVariantTerms(baseName), number: nm[2], set: trailing, pokemonCenter };
   }
   // "son goku st01-023 alt art": a set-code number anywhere in the text.
   const mid = splitSetCodeNumber(rest);
-  if (mid) return { game, lang, name: canonicalizeVariantTerms(mid.name), number: mid.number, set: '', pokemonCenter };
-  return { game, lang, name: canonicalizeVariantTerms(rest), number: null, set: '', pokemonCenter };
+  if (mid) {
+    const emb = extractEmbeddedGame(mid.name);
+    return { game: emb ? emb.game : game, lang, name: canonicalizeVariantTerms(emb ? emb.name : mid.name), number: mid.number, set: '', pokemonCenter };
+  }
+  const emb = extractEmbeddedGame(rest);
+  return { game: emb ? emb.game : game, lang, name: canonicalizeVariantTerms(emb ? emb.name : rest), number: null, set: '', pokemonCenter };
 }
 
 function structuredFromParams(p: Record<string, string | string[] | undefined>, q: string): StructuredQuery {
@@ -810,7 +878,7 @@ function structuredFromParams(p: Record<string, string | string[] | undefined>, 
   if (!str('name')) return parseFreeTextQuery(q);
   const gameRaw = str('game').toLowerCase();
   const gameKey = GAME_WORDS[gameRaw] ? gameRaw : Object.keys(GAME_WORDS).find((k) => gameRaw.includes(k));
-  const game: Game | null = gameKey ? GAME_WORDS[gameKey] : null;
+  let game: Game | null = gameKey ? GAME_WORDS[gameKey] : null;
   const langRaw = str('lang').toUpperCase();
   const lang = langRaw && langRaw !== 'EN' ? (LANG_CODE_WORDS[langRaw] ?? null) : null;
   let name = canonicalizeVariantTerms(str('name')
@@ -825,6 +893,13 @@ function structuredFromParams(p: Record<string, string | string[] | undefined>, 
       if (mid) { name = canonicalizeVariantTerms(mid.name); number = mid.number; }
     }
   }
+  // If the user typed a game name inside the card name (e.g. "pocahantas and meeko lorcana 227"),
+  // honor that game and strip it from the card name.
+  const embedded = extractEmbeddedGame(name);
+  if (embedded) {
+    game = embedded.game;
+    name = canonicalizeVariantTerms(embedded.name);
+  }
   return { game, lang, name, number, set: str('set'), pokemonCenter: str('pc') === '1' };
 }
 
@@ -838,6 +913,7 @@ const CATEGORY_BY_GAME: Record<Game, string> = {
   onepiece: 'one-piece-cards',
   digimon: 'digimon-cards',
   gundam: 'other-tcg-cards',   // PriceCharting files the Gundam Card Game under "Other TCG"
+  lorcana: 'lorcana-cards',
 };
 
 /** /console/ slug prefix that marks a set as belonging to the game. */
@@ -849,6 +925,7 @@ const SLUG_PREFIX_BY_GAME: Record<Game, string> = {
   onepiece: 'one-piece-',
   digimon: 'digimon-',
   gundam: 'gundam-',
+  lorcana: 'lorcana-',
 };
 
 /** Games whose card numbers carry a set code, in the order to try when the game is unknown. */
@@ -913,7 +990,7 @@ async function getSetIndex(game: Game): Promise<SetEntry[]> {
 }
 
 const SET_NOISE_TOKENS = new Set(['pokemon', 'magic', 'the', 'gathering', 'yugioh', 'cards', 'card', 'tcg',
-  'dragon', 'ball', 'one', 'piece', 'digimon', 'gundam', ...LANGUAGE_KEYWORDS]);
+  'dragon', 'ball', 'one', 'piece', 'digimon', 'gundam', 'lorcana', 'disney', ...LANGUAGE_KEYWORDS]);
 
 function setTokens(s: string): string[] {
   return tokenize(s).filter((t) => !SET_NOISE_TOKENS.has(t));
@@ -1213,20 +1290,142 @@ async function tcgdexCandidateSets(name: string, number: string): Promise<Candid
   return out;
 }
 
-/** Set-less search: TCGdex candidate sets -> PriceCharting listing scan. */
-async function searchViaCandidateSets(sq: StructuredQuery): Promise<SearchResult[]> {
-  if (sq.game !== 'pokemon' || sq.lang || !sq.name || !sq.number) return [];
-  const candidates = await tcgdexCandidateSets(sq.name, sq.number);
-  if (candidates.length === 0) return [];
-  const index = await getSetIndex('pokemon');
-  const tried = new Set<string>();
-  for (const cand of candidates) {
-    const set = findSet(index, cand.text, null);
-    if (!set || tried.has(set.slug)) continue;
-    tried.add(set.slug);
-    const results = await scanSetListing(sq, set, cand.localIds);
-    if (results.length > 0) return results;
+// ───── Lorcast (Disney Lorcana card index) ─────
+// Free public JSON API for Lorcana card metadata — tells us which set holds a
+// given card name + collector number when the user didn't enter a Set.
+
+const LORCAST_BASE = 'https://api.lorcast.com/v0';
+
+interface LorcastCard {
+  name?: string;
+  version?: string | null;
+  collector_number?: string;
+  set?: { code?: string; name?: string };
+}
+
+async function lorcastSearch(q: string): Promise<LorcastCard[]> {
+  try {
+    const resp = await fetch(
+      `${LORCAST_BASE}/cards/search?unique=prints&q=${encodeURIComponent(q)}`,
+      { headers: { Accept: 'application/json' } },
+    );
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as { results?: LorcastCard[] };
+    return Array.isArray(data?.results) ? data.results : [];
+  } catch {
+    return [];
   }
+}
+
+async function lorcastCandidateSets(name: string, number: string | null): Promise<CandidateSet[]> {
+  const num = number ? number.replace(/^#/, '').replace(/\/\d+$/, '').trim() : '';
+  const key = `lorcast:cands:v2:${name.toLowerCase()}:${num || '*'}`;
+  const cached = await cacheGet<CandidateSet[]>(key);
+  if (cached) return cached;
+
+  const queries: string[] = [name];
+  if (/\band\b/i.test(name)) queries.push(name.replace(/\band\b/gi, '&'));
+  // Token fallback catches typos in multi-word names (e.g. "pocahantas and meeko" -> "meeko")
+  const tokens = tokenize(name).filter((t) => t.length >= 4 && t !== 'and' && t !== 'the' && t !== 'from');
+  for (const t of tokens.slice(0, 3)) {
+    if (!queries.includes(t)) queries.push(t);
+  }
+
+  const matched: { card: LorcastCard; score: number }[] = [];
+  const seenCardKey = new Set<string>();
+  const cardQuery = num ? `${name} #${num}` : name;
+
+  for (const q of queries) {
+    const cards = await lorcastSearch(q);
+    for (const c of cards) {
+      if (!c.collector_number || !c.set?.name) continue;
+      if (num && !cardNumbersMatch(c.collector_number, num)) continue;
+      const ck = `${c.set.name}|${c.collector_number}|${c.name ?? ''}`;
+      if (seenCardKey.has(ck)) continue;
+      seenCardKey.add(ck);
+      const fullTitle = `${c.name ?? ''}${c.version ? ` - ${c.version}` : ''} #${c.collector_number}`;
+      const sc = scoreResult(cardQuery, fullTitle);
+      if (sc > 0) matched.push({ card: c, score: sc });
+    }
+    // Stop early once we have a high-confidence match
+    if (matched.some((m) => m.score >= (num ? 100 : 25))) break;
+  }
+
+  matched.sort((a, b) => b.score - a.score);
+  const out: CandidateSet[] = [];
+  for (const { card } of matched) {
+    const setName = card.set!.name!;
+    const colNum = card.collector_number!;
+    const existing = out.find((x) => x.text === setName);
+    if (existing) {
+      if (!existing.localIds.includes(colNum)) existing.localIds.push(colNum);
+    } else {
+      out.push({ text: setName, localIds: [colNum] });
+    }
+  }
+  const sliced = out.slice(0, MAX_CANDIDATE_SETS);
+  if (sliced.length > 0) await cacheSet(key, sliced, TTL_TCGDEX);
+  return sliced;
+}
+
+/** Set-less search: external card index (TCGdex / Lorcast) -> PriceCharting listing scan. */
+async function searchViaCandidateSets(sq: StructuredQuery): Promise<SearchResult[]> {
+  if (sq.lang || !sq.name) return [];
+
+  if (sq.game === 'pokemon') {
+    if (!sq.number) return [];
+    const candidates = await tcgdexCandidateSets(sq.name, sq.number);
+    if (candidates.length === 0) return [];
+    const index = await getSetIndex('pokemon');
+    const tried = new Set<string>();
+    for (const cand of candidates) {
+      const set = findSet(index, cand.text, null);
+      if (!set || tried.has(set.slug)) continue;
+      tried.add(set.slug);
+      const results = await scanSetListing(sq, set, cand.localIds);
+      if (results.length > 0) return results;
+    }
+    return [];
+  }
+
+  if (sq.game === 'lorcana') {
+    const index = await getSetIndex('lorcana');
+    const tried = new Set<string>();
+    const candidates = await lorcastCandidateSets(sq.name, sq.number);
+    for (const cand of candidates) {
+      const set = findSet(index, cand.text, null);
+      if (!set || tried.has(set.slug)) continue;
+      tried.add(set.slug);
+      // If user omitted the number, use Lorcast's matched collector number so scanSetListing takes the fast path
+      const sqWithNum = !sq.number && cand.localIds[0] ? { ...sq, number: cand.localIds[0] } : sq;
+      const results = await scanSetListing(sqWithNum, set, cand.localIds);
+      if (results.length > 0) return results;
+    }
+    // Fallback when Lorcast misses (e.g. brand-new set): Lorcana only has ~18 sets,
+    // so checking model-number pages directly is fast and cached 24h.
+    if (!sq.number) return [];
+    const num = `#${sq.number.replace(/^#/, '').replace(/\/\d+$/, '')}`;
+    const cardQuery = [sq.lang, sq.name, num].filter(Boolean).join(' ');
+    const forms = numberForms(sq.number).slice(0, 2);
+    for (const set of index) {
+      if (tried.has(set.slug)) continue;
+      tried.add(set.slug);
+      for (const form of forms) {
+        const rows = await getSetListingByNumber(set, form);
+        if (rows.length === 0) continue;
+        const ranked = keepSingleCards(cardQuery, rows);
+        if (ranked.length === 0) continue;
+        const top = ranked[0];
+        const topScore = Math.max(
+          scoreResult(cardQuery, top.title, top.url),
+          scoreResult(cardQuery, top.url.split('/').pop()?.replace(/-/g, ' ') ?? '', top.url),
+        );
+        if (topScore >= 60) return ranked;
+      }
+    }
+    return [];
+  }
+
   return [];
 }
 
@@ -1239,14 +1438,14 @@ function buildQueryVariants(query: string): string[] {
   const variants: string[] = [query];
   const lower = query.toLowerCase();
 
-  const PREFIX_RE = /^((?:pokemon|magic the gathering|yugioh)\s+(?:japanese\s+|korean\s+|chinese\s+|german\s+|french\s+)?)/i;
+  const PREFIX_RE = /^((?:pokemon|magic the gathering|yugioh|disney lorcana|lorcana)\s+(?:japanese\s+|korean\s+|chinese\s+|german\s+|french\s+)?)/i;
 
   // ── High-confidence: game + language + name + number, set name dropped ──
   // E.g. "pokemon japanese Mew (JP) 005/038 Ruler of the Black Flame Deck Build Box"
   //   → "pokemon japanese Mew (JP) 005/038", then "... 005"
   // Set names containing "Box", "Deck", etc. pollute results.
   const nameNum = query.match(
-    /^((?:pokemon|magic the gathering|yugioh)\s+(?:japanese\s+|korean\s+|chinese\s+|german\s+|french\s+)?)(.+?)\s+(\d{1,4}(?:\/\d{1,4})?)\s+\S/i
+    /^((?:pokemon|magic the gathering|yugioh|disney lorcana|lorcana)\s+(?:japanese\s+|korean\s+|chinese\s+|german\s+|french\s+)?)(.+?)\s+(\d{1,4}(?:\/\d{1,4})?)\s+\S/i
   );
   if (nameNum) {
     const prefix = nameNum[1];
@@ -1260,6 +1459,9 @@ function buildQueryVariants(query: string): string[] {
   }
 
   // ── Naming rewrites (only when applicable, so they stay near the front) ──
+  if (/\band\b/i.test(lower)) {
+    variants.push(query.replace(/\band\b/gi, '&')); // "Pocahontas and Meeko" → "Pocahontas & Meeko"
+  }
   if (/\bmega\b/i.test(lower)) {
     variants.push(query.replace(/\bmega\s+/i, 'M ').replace(/\bex\b/i, 'EX')); // "Mega X ex" → "M X-EX"
   }
