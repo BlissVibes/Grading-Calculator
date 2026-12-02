@@ -75,9 +75,10 @@ export default function SubmissionsPanel({
   // unticked "Remove from profit".
   const deductRaw = settings.deductRawFromProfit ?? true;
   const skipUnpriced = settings.skipUnpricedCards === true;
-  const statsFor = (pred: (c: GradingCard) => boolean): { cost: number; profit: number } => {
+  const statsFor = (pred: (c: GradingCard) => boolean): { cost: number; profit: number; multiplier: number } => {
     let cost = 0;
     let profit = 0;
+    let rawTotal = 0;
     for (const card of cards) {
       if (!pred(card) || !card.includeInTotal) continue;
       if (skipUnpriced && !hasAnyPrice(card)) continue;
@@ -87,10 +88,11 @@ export default function SubmissionsPanel({
         || calc.grades[calc.grades.length - 1];
       if (!best) continue;
       const rawCost = card.pricePaid || card.rawPrice || 0;
+      rawTotal += rawCost * card.quantity;
       cost += best.totalCost * card.quantity;
       profit += (best.profit + (deductRaw ? 0 : rawCost)) * card.quantity;
     }
-    return { cost, profit };
+    return { cost, profit, multiplier: rawTotal > 0 ? profit / rawTotal : 0 };
   };
 
   const countFor = (pred: (c: GradingCard) => boolean): number =>
@@ -127,7 +129,7 @@ export default function SubmissionsPanel({
 
       <div className="submissions-list">
         {submissions.map((sub) => {
-          const { cost, profit } = statsFor((c) => c.submissionId === sub.id);
+          const { cost, profit, multiplier } = statsFor((c) => c.submissionId === sub.id);
           const count = countFor((c) => c.submissionId === sub.id);
           const active = activeId === sub.id;
           const editing = editingId === sub.id;
@@ -194,7 +196,8 @@ export default function SubmissionsPanel({
                       <span className="submission-btn__meta">
                         {sub.defaultCompany ? `${COMPANY_LABELS[sub.defaultCompany]} · ` : ''}{count} card{count !== 1 ? 's' : ''} ·{' '}
                         <span className="submission-btn__cost" title="Total grading cost (fees + expected upcharges)">Cost {fmt(cost)}</span> ·{' '}
-                        <span className={profit >= 0 ? 'gain' : 'loss'} title="Expected profit">Profit {fmt(profit)}</span>
+                        <span className={profit >= 0 ? 'gain' : 'loss'} title="Expected profit">Profit {fmt(profit)}</span> ·{' '}
+                        <span className={multiplier >= 0 ? 'gain' : 'loss'} title="Total multiplier (Profit ÷ Raw Card Cost)">{multiplier.toFixed(2)}x</span>
                       </span>
                     </button>
                     <div className="submission-btn__actions">
@@ -241,7 +244,8 @@ export default function SubmissionsPanel({
           <span className="submission-btn__meta">
             {allCount} card{allCount !== 1 ? 's' : ''} ·{' '}
             <span className="submission-btn__cost" title="Total grading cost across checked submissions">Cost {fmt(allStats.cost)}</span> ·{' '}
-            <span className={allStats.profit >= 0 ? 'gain' : 'loss'} title="Total expected profit across checked submissions">Profit {fmt(allStats.profit)}</span>
+            <span className={allStats.profit >= 0 ? 'gain' : 'loss'} title="Total expected profit across checked submissions">Profit {fmt(allStats.profit)}</span> ·{' '}
+            <span className={allStats.multiplier >= 0 ? 'gain' : 'loss'} title="Total multiplier across checked submissions (Profit ÷ Raw Card Cost)">{allStats.multiplier.toFixed(2)}x</span>
           </span>
         </button>
 
