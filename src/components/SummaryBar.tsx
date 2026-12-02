@@ -15,10 +15,10 @@ function fmt(n: number): string {
 }
 
 export default function SummaryBar({ cards, calculations, deductRawFromProfit, onToggleDeductRaw, skipUnpriced, onToggleSkipUnpriced }: Props) {
-  // Only cards flagged to count toward totals (and, when asked, only cards
-  // that actually have a price to grade toward).
-  const included = cards.filter((c) => c.includeInTotal && (!skipUnpriced || hasAnyPrice(c)));
-  const unpricedCount = cards.filter((c) => c.includeInTotal && !hasAnyPrice(c)).reduce((n, c) => n + c.quantity, 0);
+  // Only graded cards flagged to count toward totals (and, when asked, only
+  // cards that actually have a price to grade toward).
+  const included = cards.filter((c) => !c.noGrading && c.includeInTotal && (!skipUnpriced || hasAnyPrice(c)));
+  const unpricedCount = cards.filter((c) => !c.noGrading && c.includeInTotal && !hasAnyPrice(c)).reduce((n, c) => n + c.quantity, 0);
   const includedIds = new Set(included.map((c) => c.id));
   const qtyById = new Map(cards.map((c) => [c.id, c.quantity]));
   const cardById = new Map(cards.map((c) => [c.id, c]));
@@ -51,15 +51,14 @@ export default function SummaryBar({ cards, calculations, deductRawFromProfit, o
       // Raw card cost is the cost basis the profit subtracts (what you paid,
       // falling back to the raw market value).
       const rawCost = card ? (card.pricePaid || card.rawPrice || 0) : 0;
+      const unitProfit = best.profit + (deductRawFromProfit ? 0 : rawCost);
       totalRawCost += rawCost * qty;
       totalSubmission += (best.totalCost - best.upcharge) * qty;
       totalPotentialUpcharge += best.upcharge * qty;
-      // best.profit already nets out the raw card cost; add it back when the
-      // user chooses not to deduct it.
-      totalBestProfit += (best.profit + (deductRawFromProfit ? 0 : rawCost)) * qty;
-      if (best.multiplier !== 0) {
-        totalMultiplier += best.multiplier;
-        gradeCount++;
+      totalBestProfit += unitProfit * qty;
+      if (rawCost > 0) {
+        totalMultiplier += (unitProfit / rawCost) * qty;
+        gradeCount += qty;
       }
     }
   }

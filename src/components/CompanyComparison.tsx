@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { GradingCard, GradeNumber, AppSettings } from '../types';
 import { COMPANY_LABELS } from '../types';
-import { compareBatchCompanies } from '../gradingCalculator';
+import { compareBatchCompanies, hasAnyPrice } from '../gradingCalculator';
 
 interface Props {
   cards: GradingCard[];
@@ -9,33 +9,45 @@ interface Props {
 }
 
 function fmt(n: number): string {
-  if (n === 0) return '—';
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
+  const clean = Math.abs(n) < 0.005 ? 0 : n;
+  return clean.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
 }
 
 export default function CompanyComparison({ cards, settings }: Props) {
-  const [selectedGrade, setSelectedGrade] = useState<GradeNumber>(
-    settings.visibleGrades[settings.visibleGrades.length - 1] ?? 10
-  );
+  const [selectedGrade, setSelectedGrade] = useState<GradeNumber | 'expected'>('expected');
 
-  const included = cards.filter((c) => c.includeInTotal);
+  const skipUnpriced = settings.skipUnpricedCards === true;
+  const included = cards.filter((c) => c.includeInTotal && !c.noGrading && (!skipUnpriced || hasAnyPrice(c)));
   if (included.length === 0) return null;
 
-  const comparisons = compareBatchCompanies(included, selectedGrade, settings);
+  const activeGrade: GradeNumber | 'expected' =
+    selectedGrade === 'expected' || settings.visibleGrades.includes(selectedGrade)
+      ? selectedGrade
+      : 'expected';
+
+  const totalQty = included.reduce((sum, c) => sum + c.quantity, 0);
+  const comparisons = compareBatchCompanies(included, activeGrade, settings);
   const bestProfit = Math.max(...comparisons.map((c) => c.totalProfit));
   const lowestCost = Math.min(...comparisons.map((c) => c.totalCost));
 
   return (
     <div className="comparison-section">
       <div className="comparison-section__title">
-        Company Comparison - {included.length === cards.length ? 'All Cards' : `${included.length} Counted Card${included.length === 1 ? '' : 's'}`}
+        Company Comparison — {totalQty} Counted Card{totalQty === 1 ? '' : 's'}
       </div>
 
       <div className="comparison-grade-tabs">
+        <button
+          className={`comparison-grade-tab ${activeGrade === 'expected' ? 'comparison-grade-tab--active' : ''}`}
+          onClick={() => setSelectedGrade('expected')}
+          title="Value each card at its own expected grade (matches Summary Bar)"
+        >
+          Expected
+        </button>
         {settings.visibleGrades.map((g) => (
           <button
             key={g}
-            className={`comparison-grade-tab ${selectedGrade === g ? 'comparison-grade-tab--active' : ''}`}
+            className={`comparison-grade-tab ${activeGrade === g ? 'comparison-grade-tab--active' : ''}`}
             onClick={() => setSelectedGrade(g)}
           >
             Grade {g}
@@ -69,7 +81,7 @@ export default function CompanyComparison({ cards, settings }: Props) {
               <div className="comparison-card__rows">
                 <div className="comparison-card__row">
                   <span className="comparison-card__row-label">Service Level</span>
-                  <span className="comparison-card__row-value" style={{ textTransform: 'capitalize' }}>
+                  <span className="comparison-card__row-value">
                     {comp.serviceLevel}
                   </span>
                 </div>
@@ -86,9 +98,9 @@ export default function CompanyComparison({ cards, settings }: Props) {
                   <span className="comparison-card__row-value">{fmt(comp.totalCost)}</span>
                 </div>
                 <div className="comparison-card__row">
-                  <span className="comparison-card__row-label">Avg Multiplier</span>
+                  <span className="comparison-card__row-label">Total Multiplier</span>
                   <span className={`comparison-card__row-value ${comp.averageMultiplier > 0 ? 'profit-positive' : comp.averageMultiplier < 0 ? 'profit-negative' : ''}`}>
-                    {comp.averageMultiplier === 0 ? '—' : `${comp.averageMultiplier >= 0 ? '+' : ''}${comp.averageMultiplier.toFixed(2)}x`}
+                    {`${comp.averageMultiplier > 0 ? '+' : ''}${comp.averageMultiplier.toFixed(2)}x`}
                   </span>
                 </div>
               </div>

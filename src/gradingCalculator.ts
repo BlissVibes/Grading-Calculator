@@ -381,22 +381,30 @@ export function compareCompanies(
 ): CompanyComparisonResult[] {
   const costBasis = card.pricePaid || card.rawPrice || 0;
   const declaredValue = card.rawPrice || card.pricePaid || 0;
+  const deductRaw = settings.deductRawFromProfit ?? true;
+  const cardCompany = card.company ?? settings.defaultCompany ?? 'PSA';
 
   return (['PSA', 'TAG', 'Beckett', 'ARS', 'CGC', 'PSG'] as GradingCompany[]).map((company) => {
     // Value per candidate grader: a premium "10+" only counts for its own grader.
     const expectedPrice = effectiveGradeValue(card, grade, company);
-    const serviceLevelId = settings.defaultServiceLevel[company];
-    const selectedTier = getSelectedTier(company, serviceLevelId, settings);
-    const baseFee = applyPromo(company, serviceLevelId, getBaseFee(company, serviceLevelId, settings), settings);
+    const isCardsOwnCompany = company === cardCompany;
+    const requestedTierId = (isCardsOwnCompany && card.serviceLevel) || settings.defaultServiceLevel[company];
+    const cardMaxVal = Math.max(card.rawPrice || 0, card.pricePaid || 0, expectedPrice);
+    const selectedTier = getEligibleTier(company, requestedTierId, cardMaxVal, settings);
+    const baseFee = isCardsOwnCompany
+      ? getEffectiveGradingFee(card, company, selectedTier.id, settings)
+      : settings.globalCustomGradingFee != null
+        ? Math.max(0, settings.globalCustomGradingFee)
+        : applyPromo(company, selectedTier.id, selectedTier.baseFee, settings);
     const upcharge = upchargeFor(company, expectedPrice, declaredValue, selectedTier);
     const scoringFee = company === 'TAG' && card.scoring ? getScoringFee(company, true) : 0;
     const totalCost = baseFee + upcharge + scoringFee;
-    const profit = expectedPrice - costBasis - totalCost;
+    const profit = expectedPrice - (deductRaw ? costBasis : 0) - totalCost;
     const multiplier = costBasis > 0 ? profit / costBasis : 0;
 
     return {
       company,
-      serviceLevel: serviceLevelId,
+      serviceLevel: selectedTier.name,
       totalFees: baseFee + scoringFee,
       totalUpcharges: upcharge,
       totalCost,
@@ -410,51 +418,66 @@ export function compareCompanies(
 
 export function compareBatchCompanies(
   cards: GradingCard[],
-  grade: GradeNumber,
+  grade: GradeNumber | 'expected',
   settings: AppSettings,
 ): CompanyComparisonResult[] {
+  const deductRaw = settings.deductRawFromProfit ?? true;
+  const skipUnpriced = settings.skipUnpricedCards === true;
+  const topVisible: GradeNumber = settings.visibleGrades.length > 0
+    ? (Math.max(...settings.visibleGrades) as GradeNumber)
+    : 10;
+
   return (['PSA', 'TAG', 'Beckett', 'ARS', 'CGC', 'PSG'] as GradingCompany[]).map((company) => {
-    const fees = COMPANY_FEES[company];
-    const serviceLevelId = settings.defaultServiceLevel[company];
-    const selectedTier = getSelectedTier(company, serviceLevelId, settings);
+    const defaultTierId = settings.defaultServiceLevel[company];
+    const defaultTierName = getSelectedTier(company, defaultTierId, settings).name;
 
     let totalFees = 0;
     let totalUpcharges = 0;
     let totalCost = 0;
     let totalProfit = 0;
-    let totalMultiplier = 0;
-    let count = 0;
+    let totalRawCost = 0;
 
     for (const card of cards) {
-      if (card.noGrading) continue;
-      const expectedPrice = effectiveGradeValue(card, grade, company);
-      if (expectedPrice === 0) continue;
+      if (card.noGrading || !card.includeInTotal) continue;
+      if (skipUnpriced && !hasAnyPrice(card)) continue;
 
+      const cardGrade = grade === 'expected' ? (card.targetGrade ?? topVisible) : grade;
+      const expectedPrice = effectiveGradeValue(card, cardGrade, company);
+      const qty = card.quantity;
       const costBasis = card.pricePaid || card.rawPrice || 0;
       const declaredValue = card.rawPrice || card.pricePaid || 0;
-      const baseFee = applyPromo(company, serviceLevelId, getBaseFee(company, serviceLevelId, settings), settings);
+
+      const cardCompany = card.company ?? settings.defaultCompany ?? 'PSA';
+      const isCardsOwnCompany = company === cardCompany;
+      const requestedTierId = (isCardsOwnCompany && card.serviceLevel) || defaultTierId;
+      const cardMaxVal = Math.max(card.rawPrice || 0, card.pricePaid || 0, expectedPrice);
+      const selectedTier = getEligibleTier(company, requestedTierId, cardMaxVal, settings);
+
+      const baseFee = isCardsOwnCompany
+        ? getEffectiveGradingFee(card, company, selectedTier.id, settings)
+        : settings.globalCustomGradingFee != null
+          ? Math.max(0, settings.globalCustomGradingFee)
+          : applyPromo(company, selectedTier.id, selectedTier.baseFee, settings);
       const upcharge = upchargeFor(company, expectedPrice, declaredValue, selectedTier);
       const scoringFee = company === 'TAG' && card.scoring ? getScoringFee(company, true) : 0;
       const cost = baseFee + upcharge + scoringFee;
-      const profit = expectedPrice - costBasis - cost;
-      const multiplier = costBasis > 0 ? profit / costBasis : 0;
+      const profit = expectedPrice - (deductRaw ? costBasis : 0) - cost;
 
-      totalFees += baseFee + scoringFee;
-      totalUpcharges += upcharge;
-      totalCost += cost;
-      totalProfit += profit * card.quantity;
-      totalMultiplier += multiplier;
-      count++;
+      totalFees += (baseFee + scoringFee) * qty;
+      totalUpcharges += upcharge * qty;
+      totalCost += cost * qty;
+      totalProfit += profit * qty;
+      totalRawCost += costBasis * qty;
     }
 
     return {
       company,
-      serviceLevel: serviceLevelId,
+      serviceLevel: defaultTierName,
       totalFees,
       totalUpcharges,
       totalCost,
       totalProfit,
-      averageMultiplier: count > 0 ? totalMultiplier / count : 0,
+      averageMultiplier: totalRawCost > 0 ? totalProfit / totalRawCost : 0,
     };
   });
 }
