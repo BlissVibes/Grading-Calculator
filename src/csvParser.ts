@@ -296,9 +296,14 @@ function parseSubmissionsReportCSV(content: string): { submissions: Submission[]
         const company = parseCompanyLabel(cell(r, 'Grader')) ?? defaultCompany;
         const tierLabel = cell(r, 'Service Tier');
         const matchedTierId = parseTierId(company, tierLabel);
-        // If tier label doesn't match a known tier (e.g. Custom price or a preset),
-        // preserve the exact per-card submission fee as customGradingFee.
-        const customGradingFee = !matchedTierId && subFeePerCard > 0 ? subFeePerCard : null;
+        const lowerTierLabel = tierLabel.toLowerCase();
+        // Preserve $0 custom fees explicitly labeled "Custom price", avoid baking
+        // "Global custom price" into per-card overrides, and preserve preset fees.
+        const customGradingFee = matchedTierId || lowerTierLabel === 'global custom price'
+          ? null
+          : lowerTierLabel === 'custom price'
+            ? subFeePerCard
+            : subFeePerCard > 0 ? subFeePerCard : null;
 
         const { targetGrade, tenVariant } = parseExpectedGrade(cell(r, 'Expected Grade'));
         const gradeValues: Partial<Record<GradeNumber, number>> = {};

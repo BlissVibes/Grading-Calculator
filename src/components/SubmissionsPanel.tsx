@@ -96,7 +96,7 @@ export default function SubmissionsPanel({
   };
 
   const countFor = (pred: (c: GradingCard) => boolean): number =>
-    cards.reduce((n, c) => (pred(c) && c.includeInTotal && !(skipUnpriced && !hasAnyPrice(c)) ? n + c.quantity : n), 0);
+    cards.reduce((n, c) => (pred(c) && !c.noGrading && c.includeInTotal && !(skipUnpriced && !hasAnyPrice(c)) ? n + c.quantity : n), 0);
 
   const includedSubIds = new Set(
     submissions.filter((s) => s.includeInTotal !== false).map((s) => s.id),
@@ -105,14 +105,15 @@ export default function SubmissionsPanel({
 
   const allStats = statsFor(inIncludedSub);
   const allCount = countFor(inIncludedSub);
+  const signClass = (v: number) => (v > 0 ? 'gain' : v < 0 ? 'loss' : '');
 
   // ── Minimum-qualification status for the active submission ──
   const activeCards = activeId === ALL ? cards.filter(inIncludedSub) : cards.filter((c) => c.submissionId === activeId);
   const minGroups = new Map<string, { company: GradingCompany; tierName: string; minCards: number; count: number }>();
   for (const card of activeCards) {
-    if (card.noGrading) continue;
-    const company = (card.company ?? settings.defaultCompany) as GradingCompany | null;
-    if (!company) continue;
+    if (card.noGrading || !card.includeInTotal) continue;
+    if (skipUnpriced && !hasAnyPrice(card)) continue;
+    const company = (card.company ?? settings.defaultCompany ?? 'PSA') as GradingCompany;
     const requestedTierId = card.serviceLevel ?? settings.defaultServiceLevel[company];
     const tier = getEligibleTier(company, requestedTierId, getCardMaxValue(card, company, settings), settings);
     if (!tier?.minCards) continue;   // only tiers that actually have a minimum
@@ -196,8 +197,8 @@ export default function SubmissionsPanel({
                       <span className="submission-btn__meta">
                         {sub.defaultCompany ? `${COMPANY_LABELS[sub.defaultCompany]} · ` : ''}{count} card{count !== 1 ? 's' : ''} ·{' '}
                         <span className="submission-btn__cost" title="Total grading cost (fees + expected upcharges)">Cost {fmt(cost)}</span> ·{' '}
-                        <span className={profit >= 0 ? 'gain' : 'loss'} title="Expected profit">Profit {fmt(profit)}</span> ·{' '}
-                        <span className={multiplier >= 0 ? 'gain' : 'loss'} title="Total multiplier (Profit ÷ Raw Card Cost)">{multiplier.toFixed(2)}x</span>
+                        <span className={signClass(profit)} title="Expected profit">Profit {fmt(profit)}</span> ·{' '}
+                        <span className={signClass(multiplier)} title="Total multiplier (Profit ÷ Raw Card Cost)">{multiplier.toFixed(2)}x</span>
                       </span>
                     </button>
                     <div className="submission-btn__actions">
@@ -244,8 +245,8 @@ export default function SubmissionsPanel({
           <span className="submission-btn__meta">
             {allCount} card{allCount !== 1 ? 's' : ''} ·{' '}
             <span className="submission-btn__cost" title="Total grading cost across checked submissions">Cost {fmt(allStats.cost)}</span> ·{' '}
-            <span className={allStats.profit >= 0 ? 'gain' : 'loss'} title="Total expected profit across checked submissions">Profit {fmt(allStats.profit)}</span> ·{' '}
-            <span className={allStats.multiplier >= 0 ? 'gain' : 'loss'} title="Total multiplier across checked submissions (Profit ÷ Raw Card Cost)">{allStats.multiplier.toFixed(2)}x</span>
+            <span className={signClass(allStats.profit)} title="Total expected profit across checked submissions">Profit {fmt(allStats.profit)}</span> ·{' '}
+            <span className={signClass(allStats.multiplier)} title="Total multiplier across checked submissions (Profit ÷ Raw Card Cost)">{allStats.multiplier.toFixed(2)}x</span>
           </span>
         </button>
 

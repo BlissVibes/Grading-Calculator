@@ -281,17 +281,27 @@ export default function CardTable({
             av = a.rawPrice; bv = b.rawPrice; break;
           case sortKey.startsWith('price-'): {
             const g = gradeNum(sortKey);
-            av = a.gradeValues[g] ?? 0; bv = b.gradeValues[g] ?? 0; break;
+            const ca = a.company ?? settings.defaultCompany ?? 'PSA';
+            const cb = b.company ?? settings.defaultCompany ?? 'PSA';
+            av = effectiveGradeValue(a, g, ca); bv = effectiveGradeValue(b, g, cb); break;
           }
           case sortKey.startsWith('profit-'): {
             const g = gradeNum(sortKey);
-            av = getGradeResult(a.id, g)?.profit ?? 0;
-            bv = getGradeResult(b.id, g)?.profit ?? 0; break;
+            const deductRaw = settings.deductRawFromProfit ?? true;
+            const rawA = a.pricePaid || a.rawPrice || 0;
+            const rawB = b.pricePaid || b.rawPrice || 0;
+            av = (getGradeResult(a.id, g)?.profit ?? 0) + (deductRaw ? 0 : rawA);
+            bv = (getGradeResult(b.id, g)?.profit ?? 0) + (deductRaw ? 0 : rawB); break;
           }
           case sortKey.startsWith('mult-'): {
             const g = gradeNum(sortKey);
-            av = getGradeResult(a.id, g)?.multiplier ?? 0;
-            bv = getGradeResult(b.id, g)?.multiplier ?? 0; break;
+            const deductRaw = settings.deductRawFromProfit ?? true;
+            const rawA = a.pricePaid || a.rawPrice || 0;
+            const rawB = b.pricePaid || b.rawPrice || 0;
+            const pA = (getGradeResult(a.id, g)?.profit ?? 0) + (deductRaw ? 0 : rawA);
+            const pB = (getGradeResult(b.id, g)?.profit ?? 0) + (deductRaw ? 0 : rawB);
+            av = rawA > 0 ? pA / rawA : 0;
+            bv = rawB > 0 ? pB / rawB : 0; break;
           }
         }
 
@@ -879,7 +889,9 @@ function CardRow({ card, gradeResults, settings, expanded, lookupStatus, profitT
         {settings.visibleGrades.map((g) => {
           if (card.noGrading) return <td key={`profit-${g}`} className="td-center profit-zero">—</td>;
           const result = gradeResults.get(g);
-          const profit = result?.profit ?? 0;
+          const deductRaw = settings.deductRawFromProfit ?? true;
+          const rawCost = card.pricePaid || card.rawPrice || 0;
+          const profit = result ? result.profit + (deductRaw ? 0 : rawCost) : 0;
           const cls = profit > 0 ? 'profit-positive' : profit < 0 ? 'profit-negative' : 'profit-zero';
           return (
             <td key={`profit-${g}`} className={`td-center ${cls}${aboveTarget(g) ? ' col-above-target' : ''}`}>
@@ -892,7 +904,10 @@ function CardRow({ card, gradeResults, settings, expanded, lookupStatus, profitT
         {settings.visibleGrades.map((g) => {
           if (card.noGrading) return <td key={`mult-${g}`} className="td-center"><span className="multiplier multiplier--neutral">—</span></td>;
           const result = gradeResults.get(g);
-          const mult = result?.multiplier ?? 0;
+          const deductRaw = settings.deductRawFromProfit ?? true;
+          const rawCost = card.pricePaid || card.rawPrice || 0;
+          const profit = result ? result.profit + (deductRaw ? 0 : rawCost) : 0;
+          const mult = result && rawCost > 0 ? profit / rawCost : 0;
           const cls = mult > 20 ? 'multiplier--cosmos'
             : mult > 10 ? 'multiplier--gold'
             : mult > 5 ? 'multiplier--silver'
@@ -1140,7 +1155,7 @@ function InlineComparison({ card, settings, onUpdate }: { card: GradingCard; set
   const bestProfit = Math.max(...comparisons.map((c) => c.totalProfit));
   const selectedCompany = card.company ?? settings.defaultCompany;
 
-  const colSpan = 7 + settings.visibleGrades.length * 3 + 3;
+  const colSpan = 11 + settings.visibleGrades.length * 3;
   const lowSelected = selectedGrade <= 8;
 
   // Premium "10+" for this card's grader (Beckett → Black Label, TAG/CGC →
