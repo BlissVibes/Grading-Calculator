@@ -1,7 +1,8 @@
 import type { CompanyFeeStructure } from './types';
 
 // ───── PSA Fee Structure ─────
-// Source: PSA official pricing, effective February 2026.
+// Source: PSA official pricing (psacard.com/services/tradingcardgrading),
+// verified December 2026.
 // NOTE: PSA does NOT charge a flat additive "upcharge". Instead, the service
 // level is gated by the card's value: if a card's post-grade value exceeds the
 // value cap of the tier it was submitted under, PSA re-tiers it and you pay the
@@ -14,118 +15,131 @@ export const PSA_FEES: CompanyFeeStructure = {
   serviceLevels: [
     {
       id: 'value-bulk',
-      name: 'Value Bulk',
-      baseFee: 24.99,
-      turnaround: '95 business days',
-      minCards: 20,
+      name: 'Bulk (Collectors Club)',
+      baseFee: 31.99,
+      turnaround: '90-110 business days',
+      minCards: 15,
       maxDeclaredValue: 500,
     },
     {
       id: 'value',
       name: 'Value',
-      baseFee: 32.99,
-      turnaround: '75 business days',
+      baseFee: 39.99,
+      turnaround: '75-85 business days',
       maxDeclaredValue: 500,
     },
     {
-      id: 'value-plus',
-      name: 'Value Plus',
-      baseFee: 49.99,
-      turnaround: '45 business days',
-      maxDeclaredValue: 500,
-    },
-    {
-      id: 'value-max',
-      name: 'Value Max',
-      baseFee: 64.99,
-      turnaround: '30 business days',
+      id: 'standard',
+      name: 'Standard',
+      baseFee: 59.99,
+      turnaround: '60-70 business days',
       maxDeclaredValue: 1000,
     },
     {
-      id: 'regular',
-      name: 'Regular',
+      id: 'priority',
+      name: 'Priority',
       baseFee: 79.99,
-      turnaround: '20 business days',
+      turnaround: '40-50 business days',
       maxDeclaredValue: 1500,
     },
     {
       id: 'express',
       name: 'Express',
-      baseFee: 149,
-      turnaround: '15 business days',
+      baseFee: 199,
+      turnaround: '20-30 business days',
       maxDeclaredValue: 2500,
     },
     {
       id: 'super-express',
       name: 'Super Express',
-      baseFee: 299,
-      turnaround: '7 business days',
+      baseFee: 349,
+      turnaround: '10-15 business days',
       maxDeclaredValue: 5000,
     },
     {
-      id: 'walk-through',
-      name: 'Walk Through',
+      id: 'premier',
+      name: 'Premier',
       baseFee: 599,
-      turnaround: '7 business days',
+      turnaround: '7-10 business days',
       maxDeclaredValue: 10000,
+    },
+    {
+      id: 'premium-1',
+      name: 'Premium 1',
+      baseFee: 999,
+      turnaround: '5-7 business days',
+      maxDeclaredValue: 25000,
     },
   ],
   // PSA upcharges are tier-bumps, not flat fees — see note above. Zeroed here.
   valueUpcharges: [
     { minValue: 0, maxValue: null, fee: 0 },
   ],
-  shippingEstimate: 15,
+  shippingEstimate: 19.99,
   pricingUrl: 'https://www.psacard.com/services/tradingcardgrading',
 };
 
 // Tiers PSA actually re-bills a card to when its value exceeds the submitted
-// tier's cap. Excludes the club-only "Value Bulk" discount — a re-tier always
-// lands on the cheapest STANDARD tier whose cap covers the value. Ordered by cap.
+// tier's cap. Excludes the club-only "Bulk" discount — a re-tier always lands
+// on the cheapest STANDARD tier whose cap covers the value. Ordered by cap.
 export const PSA_RETIER_LADDER: { id: string; name: string; baseFee: number; maxValue: number }[] = [
-  { id: 'value', name: 'Value', baseFee: 32.99, maxValue: 500 },
-  { id: 'value-max', name: 'Value Max', baseFee: 64.99, maxValue: 1000 },
-  { id: 'regular', name: 'Regular', baseFee: 79.99, maxValue: 1500 },
-  { id: 'express', name: 'Express', baseFee: 149, maxValue: 2500 },
-  { id: 'super-express', name: 'Super Express', baseFee: 299, maxValue: 5000 },
-  { id: 'walk-through', name: 'Walk Through', baseFee: 599, maxValue: 10000 },
+  { id: 'value', name: 'Value', baseFee: 39.99, maxValue: 500 },
+  { id: 'standard', name: 'Standard', baseFee: 59.99, maxValue: 1000 },
+  { id: 'priority', name: 'Priority', baseFee: 79.99, maxValue: 1500 },
+  { id: 'express', name: 'Express', baseFee: 199, maxValue: 2500 },
+  { id: 'super-express', name: 'Super Express', baseFee: 349, maxValue: 5000 },
+  { id: 'premier', name: 'Premier', baseFee: 599, maxValue: 10000 },
+  { id: 'premium-1', name: 'Premium 1', baseFee: 999, maxValue: 25000 },
 ];
 
 // ───── TAG Fee Structure ─────
-// Technical Authentication & Grading
+// Technical Authentication & Grading (taggrading.com/pages/pricing, Dec 2026)
 
 export const TAG_FEES: CompanyFeeStructure = {
   company: 'TAG',
   serviceLevels: [
     {
-      id: 'basic',
-      name: 'Basic',
-      baseFee: 22,
-      turnaround: '45+ business days',
+      id: 'value',
+      name: 'Value',
+      baseFee: 29.95,
+      turnaround: '90 business days',
       minCards: 10,
+      maxDeclaredValue: 250,
+    },
+    {
+      id: 'base',
+      name: 'Base',
+      baseFee: 39.95,
+      turnaround: '60 business days',
+      minCards: 5,
+      maxDeclaredValue: 500,
     },
     {
       id: 'standard',
       name: 'Standard',
-      baseFee: 39,
-      turnaround: '30 business days',
-    },
-    {
-      id: 'express',
-      name: 'Express',
-      baseFee: 59,
-      turnaround: '15 business days',
+      baseFee: 59.95,
+      turnaround: '45 business days',
+      maxDeclaredValue: 1000,
     },
     {
       id: 'priority',
       name: 'Priority',
-      baseFee: 149,
-      turnaround: '5 business days',
+      baseFee: 79.95,
+      turnaround: '30 business days',
+      maxDeclaredValue: 1500,
     },
     {
-      id: 'walk-through',
-      name: 'Walkthrough',
-      baseFee: 299,
-      turnaround: '2-3 business days',
+      id: 'express',
+      name: 'Express',
+      baseFee: 149.95,
+      turnaround: '10 business days',
+      maxDeclaredValue: 2500,
+    },
+    {
+      id: 'premier',
+      name: 'Premier',
+      baseFee: 299.95,
+      turnaround: '3-5 business days',
       maxDeclaredValue: 5000,
     },
   ],
@@ -138,60 +152,48 @@ export const TAG_FEES: CompanyFeeStructure = {
 };
 
 // ───── Beckett (BGS/BVG) Fee Structure ─────
+// Source: beckett.com/grading (verified December 2026).
 
 export const BECKETT_FEES: CompanyFeeStructure = {
   company: 'Beckett',
   serviceLevels: [
     {
-      id: 'bulk',
-      name: 'Bulk',
-      baseFee: 18,
-      turnaround: '60-120+ business days',
-      maxDeclaredValue: 499,
+      id: 'base-no-subgrades',
+      name: 'Base (No Subgrades)',
+      baseFee: 14.95,
+      turnaround: '90+ business days',
     },
     {
-      id: 'economy',
-      name: 'Economy',
-      baseFee: 20,
-      turnaround: '60-120+ business days',
-      maxDeclaredValue: 499,
+      id: 'base-subgrades',
+      name: 'Base (Subgrades)',
+      baseFee: 17.95,
+      turnaround: '90+ business days',
     },
     {
       id: 'standard',
       name: 'Standard',
-      baseFee: 50,
-      turnaround: '30-60 business days',
-      maxDeclaredValue: 999,
+      baseFee: 34.95,
+      turnaround: '45 business days',
     },
     {
       id: 'express',
       name: 'Express',
-      baseFee: 100,
-      turnaround: '15-25 business days',
-      maxDeclaredValue: 4999,
+      baseFee: 79.95,
+      turnaround: '15 business days',
     },
     {
-      id: 'rush',
-      name: 'Rush',
-      baseFee: 150,
-      turnaround: '5-10 business days',
-      maxDeclaredValue: 9999,
-    },
-    {
-      id: 'premium',
-      name: 'Premium',
-      baseFee: 250,
-      turnaround: '1-5 business days',
-      maxDeclaredValue: 24999,
+      id: 'priority',
+      name: 'Priority',
+      baseFee: 124.95,
+      turnaround: '5 business days',
     },
   ],
-  // BGS prices by service tier; declared value sets the minimum tier (cards are
-  // reclassified upward if value exceeds the cap) rather than a flat add-on.
+  // BGS prices by service tier with no separate value-based upcharges.
   valueUpcharges: [
     { minValue: 0, maxValue: null, fee: 0 },
   ],
   shippingEstimate: 15,
-  pricingUrl: 'https://www.beckett.com/grading/card-grading-pricing',
+  pricingUrl: 'https://www.beckett.com/grading',
 };
 
 // ───── ARS (Authentic Restoration & Sealing) Fee Structure ─────
@@ -240,6 +242,7 @@ export const ARS_FEES: CompanyFeeStructure = {
 };
 
 // ───── CGC Fee Structure ─────
+// Source: cgccards.com/submit/services-fees/cgc-grading/ (verified Dec 2026)
 
 export const CGC_FEES: CompanyFeeStructure = {
   company: 'CGC',
@@ -248,7 +251,7 @@ export const CGC_FEES: CompanyFeeStructure = {
       id: 'bulk',
       name: 'Bulk',
       baseFee: 17,
-      turnaround: '120 business days',
+      turnaround: '150 business days',
       minCards: 25,
       maxDeclaredValue: 500,
     },
@@ -256,7 +259,7 @@ export const CGC_FEES: CompanyFeeStructure = {
       id: 'economy',
       name: 'Economy',
       baseFee: 20,
-      turnaround: '65 business days',
+      turnaround: '90 business days',
       maxDeclaredValue: 1000,
     },
     {
@@ -275,14 +278,14 @@ export const CGC_FEES: CompanyFeeStructure = {
     },
     {
       id: 'walk-through',
-      name: 'Walk Through',
+      name: 'WalkThrough',
       baseFee: 300,
       turnaround: '2 business days',
       maxDeclaredValue: 100000,
     },
   ],
-  // CGC prices by tier; declared value sets the minimum tier rather than a flat
-  // add-on. (Above $100k, the Unlimited Value tier is $300 + 1% of FMV.)
+  // CGC upcharges are tier-bumps (moving a card to a higher tier if FMV exceeds
+  // the tier's max value and billing the difference), computed via CGC_RETIER_LADDER.
   valueUpcharges: [
     { minValue: 0, maxValue: null, fee: 0 },
   ],
@@ -290,11 +293,19 @@ export const CGC_FEES: CompanyFeeStructure = {
   pricingUrl: 'https://www.cgccards.com/submit/services-fees/cgc-grading/',
 };
 
+// Tiers CGC re-bills a card to when its FMV exceeds the submitted tier's cap.
+// Above $100,000, CGC charges Unlimited Value ($300 + 1% FMV).
+export const CGC_RETIER_LADDER: { id: string; name: string; baseFee: number; maxValue: number }[] = [
+  { id: 'economy', name: 'Economy', baseFee: 20, maxValue: 1000 },
+  { id: 'standard', name: 'Standard', baseFee: 55, maxValue: 3000 },
+  { id: 'express', name: 'Express', baseFee: 100, maxValue: 10000 },
+  { id: 'walk-through', name: 'WalkThrough', baseFee: 300, maxValue: 100000 },
+];
+
 // ───── PSG (Premier Card Grading) Fee Structure ─────
-// Source: premiercardgrading.com/pages/pricing-services (2026). Flat per-card
-// pricing with no value-based upcharges — only insurance caps differ by tier.
-// (Authentication, $12.95, is excluded: it certifies altered/signed cards
-// rather than assigning a numeric grade.)
+// Source: premiercardgrading.com/pages/pricing-services (verified Dec 2026).
+// Flat per-card pricing with no value-based upcharges — only insurance caps
+// differ by tier.
 
 export const PSG_FEES: CompanyFeeStructure = {
   company: 'PSG',
@@ -303,7 +314,7 @@ export const PSG_FEES: CompanyFeeStructure = {
       id: 'bulk',
       name: 'Bulk 50+',
       baseFee: 14.95,
-      turnaround: '8–12 weeks',
+      turnaround: '40-60 business days',
       minCards: 50,
       maxDeclaredValue: 250,
     },
@@ -311,14 +322,14 @@ export const PSG_FEES: CompanyFeeStructure = {
       id: 'standard',
       name: 'Standard',
       baseFee: 19.95,
-      turnaround: '4–6 weeks',
+      turnaround: '20-30 business days',
       maxDeclaredValue: 250,
     },
     {
       id: 'express',
       name: 'Express',
       baseFee: 49.95,
-      turnaround: '7–10 business days',
+      turnaround: '7-10 business days',
       maxDeclaredValue: 10000,
     },
   ],

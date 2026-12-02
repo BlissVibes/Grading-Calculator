@@ -246,7 +246,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultServiceLevel: {
     PSA: 'value',
     TAG: 'standard',
-    Beckett: 'economy',
+    Beckett: 'base-subgrades',
     ARS: 'standard',
     CGC: 'standard',
     PSG: 'standard',

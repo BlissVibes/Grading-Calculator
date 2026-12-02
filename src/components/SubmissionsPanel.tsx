@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { GradingCard, CardCalculation, AppSettings, Submission, GradingCompany } from '../types';
 import { COMPANY_LABELS, GRADING_COMPANIES } from '../types';
-import { COMPANY_FEES } from '../gradingData';
-import { hasAnyPrice } from '../gradingCalculator';
+import { hasAnyPrice, getCardMaxValue, getEligibleTier } from '../gradingCalculator';
 
 interface Props {
   submissions: Submission[];
@@ -95,7 +94,7 @@ export default function SubmissionsPanel({
   };
 
   const countFor = (pred: (c: GradingCard) => boolean): number =>
-    cards.reduce((n, c) => (pred(c) && !(skipUnpriced && !hasAnyPrice(c)) ? n + c.quantity : n), 0);
+    cards.reduce((n, c) => (pred(c) && c.includeInTotal && !(skipUnpriced && !hasAnyPrice(c)) ? n + c.quantity : n), 0);
 
   const includedSubIds = new Set(
     submissions.filter((s) => s.includeInTotal !== false).map((s) => s.id),
@@ -112,10 +111,10 @@ export default function SubmissionsPanel({
     if (card.noGrading) continue;
     const company = (card.company ?? settings.defaultCompany) as GradingCompany | null;
     if (!company) continue;
-    const tierId = card.serviceLevel ?? settings.defaultServiceLevel[company];
-    const tier = COMPANY_FEES[company].serviceLevels.find((t) => t.id === tierId);
+    const requestedTierId = card.serviceLevel ?? settings.defaultServiceLevel[company];
+    const tier = getEligibleTier(company, requestedTierId, getCardMaxValue(card, company, settings), settings);
     if (!tier?.minCards) continue;   // only tiers that actually have a minimum
-    const key = `${company}|${tierId}`;
+    const key = `${company}|${tier.id}`;
     const g = minGroups.get(key) ?? { company, tierName: tier.name, minCards: tier.minCards, count: 0 };
     g.count += card.quantity;
     minGroups.set(key, g);

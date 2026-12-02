@@ -104,8 +104,12 @@ export default function CompanySelector({
 
       {selectedCompany && (
         <div className="company-bar__actions">
-          <button className="company-bar__apply-btn" onClick={onApplyToAll}>
-            Apply to All Cards
+          <button
+            className="company-bar__apply-btn"
+            onClick={onApplyToAll}
+            title="Apply the selected company and tier to all cards in the current submission"
+          >
+            Apply to All Cards in Submission
           </button>
         </div>
       )}
