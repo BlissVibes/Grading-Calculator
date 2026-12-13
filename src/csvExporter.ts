@@ -72,8 +72,12 @@ export function exportCSV(
   settings: AppSettings,
   sortKey: ExportSortKey = 'g10-price',
 ): string {
+  const skipUnpriced = settings.skipUnpricedCards === true;
+  const counted = cards.filter(
+    (c) => !c.noGrading && c.includeInTotal && !(skipUnpriced && !hasAnyPrice(c)),
+  );
   const calcMap = new Map(calcs.map((c) => [c.cardId, c]));
-  const sorted = sortCards(cards, calcs, sortKey);
+  const sorted = sortCards(counted, calcs, sortKey);
 
   const getGrade = (cardId: string, grade: GradeNumber) =>
     calcMap.get(cardId)?.grades.find((g) => g.grade === grade);

@@ -16,6 +16,13 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.4.35.1',
+    date: 'December 12, 2026',
+    items: [
+      { text: 'Table Export CSV now exports only checked cards currently counting toward calculations (excluding unchecked, "No Grading", and skipped unpriced cards) and shows the exact counted card total in the export dialog.' },
+    ],
+  },
+  {
     version: '1.4.35.0',
     date: 'December 1, 2026',
     items: [
