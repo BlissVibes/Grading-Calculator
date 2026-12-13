@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { GradingCard, GradingCompany, GradeNumber, CardCalculation, AppSettings, CompanyFeeStructure, TenVariantKey } from '../types';
 import { GRADING_COMPANIES, COMPANY_LABELS, CARD_GAMES, TEN_VARIANTS, PREMIUM_TENS, TEN_VARIANT_COMPANY, COMPANY_STANDARD_TEN } from '../types';
 import { COMPANY_FEES } from '../gradingData';
-import { compareCompanies, estimatePsaUpcharge, calculateCard, describeGradingFee, resolveTenVariant, effectiveGradeValue, getCardMaxValue, isTierBlockedForValue, getEligibleTier, getServiceLevels } from '../gradingCalculator';
+import { compareCompanies, estimatePsaUpcharge, calculateCard, describeGradingFee, resolveTenVariant, effectiveGradeValue, getCardMaxValue, isTierBlockedForValue, getEligibleTier, getServiceLevels, hasAnyPrice } from '../gradingCalculator';
 import { isPkcEligible } from '../pokemonCenterCards';
 import NumberStepper from './NumberStepper';
 import type { LookupStatus } from '../priceLookup';
@@ -411,45 +411,52 @@ export default function CardTable({
       </div>
 
       {/* Export Modal */}
-      {showExportModal && (
-        <div className="modal-overlay" onClick={() => setShowExportModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-title">Export CSV</div>
-            <p className="modal-desc">
-              Exports a Collectr-compatible CSV with your grading data appended as extra columns.
-              Re-importable into Collectr (extra columns are ignored by Collectr).
-            </p>
-            <label className="modal-label">Sort by:</label>
-            <select
-              className="modal-select"
-              value={exportSort}
-              onChange={(e) => setExportSort(e.target.value as ExportSortKey)}
-            >
-              {EXPORT_SORT_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>{opt.label}</option>
-              ))}
-            </select>
-            <div className="modal-actions">
-              <button
-                className="modal-btn modal-btn--primary"
-                onClick={() => {
-                  const csv = exportCSV(cards, calculations, settings, exportSort);
-                  downloadCSV(csv, `grading-export-${new Date().toISOString().slice(0, 10)}.csv`);
-                  setShowExportModal(false);
-                }}
+      {showExportModal && (() => {
+        const skipUnpriced = settings.skipUnpricedCards === true;
+        const countedCards = cards.filter(
+          (c) => !c.noGrading && c.includeInTotal && !(skipUnpriced && !hasAnyPrice(c)),
+        );
+        const countedQty = countedCards.reduce((sum, c) => sum + c.quantity, 0);
+        return (
+          <div className="modal-overlay" onClick={() => setShowExportModal(false)}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-title">Export CSV</div>
+              <p className="modal-desc">
+                Exports {countedQty} counted card{countedQty === 1 ? '' : 's'} (checked and included in calculations) as a Collectr-compatible CSV with your grading data appended as extra columns.
+              </p>
+              <label className="modal-label">Sort by:</label>
+              <select
+                className="modal-select"
+                value={exportSort}
+                onChange={(e) => setExportSort(e.target.value as ExportSortKey)}
               >
-                Download
-              </button>
-              <button
-                className="modal-btn"
-                onClick={() => setShowExportModal(false)}
-              >
-                Cancel
-              </button>
+                {EXPORT_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>{opt.label}</option>
+                ))}
+              </select>
+              <div className="modal-actions">
+                <button
+                  className="modal-btn modal-btn--primary"
+                  disabled={countedCards.length === 0}
+                  onClick={() => {
+                    const csv = exportCSV(countedCards, calculations, settings, exportSort);
+                    downloadCSV(csv, `grading-export-${new Date().toISOString().slice(0, 10)}.csv`);
+                    setShowExportModal(false);
+                  }}
+                >
+                  Download
+                </button>
+                <button
+                  className="modal-btn"
+                  onClick={() => setShowExportModal(false)}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className="table-wrapper">
         <table className="card-table">
